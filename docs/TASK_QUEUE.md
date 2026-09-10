@@ -4,7 +4,7 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-No approved implementation tasks remain after the confirmed 0.2.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec.
+No approved implementation tasks remain after the confirmed 0.2.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 
 ## Awaiting incident evidence
 

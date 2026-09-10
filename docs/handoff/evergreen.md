@@ -4,6 +4,8 @@ Durable handoff info — the kind of stuff that should be read at the start of e
 
 ## Evergreen Entries
 
+- First external adoption confirmed 2026-09-10: the new user followed the README successfully on the first attempt and now uses Aviadilo on multiple kiosks. Their traffic-layer/saved-driving-time request is recorded in docs/TODO.md; initial research is in docs/research/traffic-and-travel-times.md. No traffic implementation is approved yet.
+
 - README is the canonical end-user setup guide (explicit user request2026-09-09). Developer setup/architecture/release tooling lives in docs/development.md, and chronological evidence in docs/development-history.md. Quick-start and detailed user guide point to README for installation, preventing parallel setup instructions from drifting.
 
 - Reusable HA/HACS development and release guide: Elefant wiki `AI/runbooks/home-assistant-hacs-development-and-releases.md`. Covers distribution models, packaging/versioning, card lifecycle, permissions, CI, prerelease feedback, public-asset verification and troubleshooting, with official sources and pinned Aviadilo examples. Consult it for future HA/HACS projects; recheck compatibility against current releases.
