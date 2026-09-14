@@ -4,7 +4,9 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-No approved implementation tasks remain after the confirmed 0.2.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
+- [in-progress] **Wildfire layer — research and approach (NASA FIRMS).** User promoted the Elefant board card #15 `wildfire-map-layer` on 2026-09-14 and asked for research plus a proposed approach before any spec. Constraint restated by the user: FIRMS fetching must go through the shared integration so data is downloaded once and served to every kiosk. Research delivered in [nasa-firms-wildfire-layer.md](research/nasa-firms-wildfire-layer.md) (Area API + free MAP_KEY, native provider modeled on aircraft, layer-only phase 1). Awaiting the user's answers to its section 7 decisions before drafting `docs/spec/FEATURE_SPEC_fire_hotspots.md`.
+
+No other approved implementation tasks remain after the confirmed 0.2.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 
 ## Awaiting incident evidence
 
