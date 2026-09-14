@@ -4,6 +4,8 @@ Durable handoff info — the kind of stuff that should be read at the start of e
 
 ## Evergreen Entries
 
+- Wildfire layer is a known future feature (user: "later", 2026-09-14). Ideation is on the Elefant board (card #15 `wildfire-map-layer`, repo-tagged bishopdynamics/aviadilo) and wiki `AI/personal/todo/house-wide.md` § "Combined map card"; summary mirrored in docs/DEFERRED.md. Elefant semantic search does not surface board cards or that page; use card_list or get_wiki_page directly.
+
 - First external adoption confirmed 2026-09-10: the new user followed the README successfully on the first attempt and now uses Aviadilo on multiple kiosks. Their traffic-layer/saved-driving-time request is recorded in docs/TODO.md; initial research is in docs/research/traffic-and-travel-times.md. No traffic implementation is approved yet.
 
 - README is the canonical end-user setup guide (explicit user request2026-09-09). Developer setup/architecture/release tooling lives in docs/development.md, and chronological evidence in docs/development-history.md. Quick-start and detailed user guide point to README for installation, preventing parallel setup instructions from drifting.
