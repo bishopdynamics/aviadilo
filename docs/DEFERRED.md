@@ -23,4 +23,8 @@ One line per item: `- <what> — from docs/spec/<file>.md (YYYY-MM-DD)`
 
 - Tile-streaming follow-up: persistent browser storage, alternative providers and upstream pacing changes remain outside the approved repair; reconsider after measurements. See [tile-streaming spec](spec/FEATURE_SPEC_tile_streaming.md).
 
-- Wildfire layer (later, per user 2026-09-14): ideation lives outside the repo — Elefant board card #15 `wildfire-map-layer` and wiki `AI/personal/todo/house-wide.md` § "Combined map card". Summary: NASA FIRMS is the realistic source (Watch Duty has no public API and should be complemented, not consumed); evaluate the HACS integration `bangboomben/ha-nasa-firms` as a data backend before writing anything; FIRMS detects heat, not fires, so expect industrial false positives; situational awareness only, never safety-critical. Extends the ROOT_SPEC "alerts, lightning, wildfire" deferral above.
+- Wildfire ideation lives on the Elefant board (card #15 `wildfire-map-layer`) and wiki `AI/personal/todo/house-wide.md` § "Combined map card"; now specified in docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).
+- Phase 2 fire sources: NIFC WFIGS perimeters and incident points, CAL FIRE incidents, NWS red flag warnings — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14; user undecided).
+- `geo_location` entities per fire cluster, max-FRP sensor, notifications — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).
+- Fire display follow-ups: 1 km clustering, ignore zones, learned persistent heat sources, footprint rectangles, keyboard focus for hotspots — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).
+- Keyless hourly FIRMS regional CSV mode, FIRMS US/Canada `/usfs/` API on the `firms2` host, MODIS source, conditional requests — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).

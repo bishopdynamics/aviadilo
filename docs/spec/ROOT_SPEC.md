@@ -10,6 +10,7 @@
 - **Addenda:** [FEATURE_SPEC_marker_layout.md](FEATURE_SPEC_marker_layout.md) — always-spread household markers, optional grouping and people-only auto-fit, requested 2026-09-09.
 - **Addenda:** [FEATURE_SPEC_tile_streaming.md](FEATURE_SPEC_tile_streaming.md) — post-0.2.0 tile streaming and one-hour retention accepted for normal0.2.1.
 - **Addenda:** [FEATURE_SPEC_marker_anchor_priority.md](FEATURE_SPEC_marker_anchor_priority.md) — singleton priority and clearer connectors user-accepted for normal0.2.1.
+- **Addenda:** [FEATURE_SPEC_fire_hotspots.md](FEATURE_SPEC_fire_hotspots.md) — NASA FIRMS fire hotspots layer and sensors, drafted 2026-09-14; supersedes the wildfire-overlay non-goal below.
 - **Repository:** public `https://github.com/bishopdynamics/aviadilo`; remote `github`, upstream `github/main`. HACS from the first release is an accepted user requirement.
 - **Compatibility baseline:** Home Assistant Core 2026.9.1, current stable Chromium on a tablet PC. The user reported using latest HA; this patch version is the verified release baseline, not an inspection of their installation.
 - **Inputs:** `docs/idea/revised-direction.md`, `docs/research/everything-map.md`, `docs/research/weather-source-quality.md`, and the frozen Claremont spike.
