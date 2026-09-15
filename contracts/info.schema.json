@@ -72,9 +72,17 @@
           },
           "maxItems": 1,
           "minItems": 0
+        },
+        "fire": {
+          "type": "array",
+          "items": {
+            "enum": ["nasa_firms"]
+          },
+          "maxItems": 1,
+          "minItems": 0
         }
       },
-      "required": ["aircraft", "radar", "wind"],
+      "required": ["aircraft", "radar", "wind", "fire"],
       "additionalProperties": false
     },
     "policies": {
@@ -121,7 +129,7 @@
         "type": "object",
         "properties": {
           "layer": {
-            "enum": ["aircraft", "radar", "wind"]
+            "enum": ["aircraft", "radar", "wind", "fire"]
           },
           "state": {
             "enum": [
@@ -139,7 +147,8 @@
               "rainviewer",
               "noaa_mrms",
               "noaa_ksox",
-              "dwd_icon_global"
+              "dwd_icon_global",
+              "nasa_firms"
             ]
           },
           "last_success": {
@@ -188,7 +197,7 @@
         ],
         "additionalProperties": false
       },
-      "maxItems": 3,
+      "maxItems": 4,
       "minItems": 0
     },
     "heartbeat_s": {

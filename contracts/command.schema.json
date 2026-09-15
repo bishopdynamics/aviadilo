@@ -195,6 +195,9 @@
         },
         "wind": {
           "type": "boolean"
+        },
+        "fire": {
+          "type": "boolean"
         }
       },
       "required": ["aircraft", "radar", "wind"],

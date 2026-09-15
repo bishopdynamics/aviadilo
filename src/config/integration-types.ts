@@ -33,6 +33,13 @@ export interface IntegrationConfig {
     dwd_requests_per_minute: number;
     osm_min_interval_s?: number;
     photo_min_interval_s?: number;
+    nasa_firms_min_interval_s?: number;
   };
   aircraft_radius_unit: 'km' | 'mi' | 'nmi';
+  firms_map_key: string;
+  fire_radius_m: number;
+  fire_radius_unit: 'km' | 'mi' | 'nmi';
+  fire_interval_s: number;
+  fire_sensor_window_h: number;
+  fire_sensor_min_confidence: 'any' | 'nominal' | 'high';
 }

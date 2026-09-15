@@ -301,6 +301,74 @@
           "maximum": 2147483647
         },
         "kind": {
+          "const": "fire-hotspots"
+        },
+        "provider": {
+          "enum": ["nasa_firms"]
+        },
+        "fetched_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 8,
+          "minItems": 0
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Hotspot"
+          },
+          "maxItems": 10000,
+          "minItems": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "subscription_id",
+        "revision",
+        "kind",
+        "provider",
+        "fetched_at",
+        "window_start",
+        "sources",
+        "records",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "subscription_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "kind": {
           "const": "status"
         },
         "statuses": {
@@ -309,7 +377,7 @@
             "type": "object",
             "properties": {
               "layer": {
-                "enum": ["aircraft", "radar", "wind"]
+                "enum": ["aircraft", "radar", "wind", "fire"]
               },
               "state": {
                 "enum": [
@@ -327,7 +395,8 @@
                   "rainviewer",
                   "noaa_mrms",
                   "noaa_ksox",
-                  "dwd_icon_global"
+                  "dwd_icon_global",
+                  "nasa_firms"
                 ]
               },
               "last_success": {
@@ -376,7 +445,7 @@
             ],
             "additionalProperties": false
           },
-          "maxItems": 3,
+          "maxItems": 4,
           "minItems": 0
         }
       },
@@ -637,6 +706,123 @@
         "course_deg",
         "vertical_rate_mps",
         "squawk"
+      ],
+      "additionalProperties": false
+    },
+    "Hotspot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^nasa_firms:[A-Za-z0-9_-]{1,64}$"
+        },
+        "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "acquired": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+        },
+        "age_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 172800
+        },
+        "satellite": {
+          "enum": ["N20", "N21", "N"]
+        },
+        "confidence": {
+          "enum": ["low", "nominal", "high"]
+        },
+        "tier": {
+          "enum": ["nrt", "rt", "urt"]
+        },
+        "frp_mw": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bright_ti4_k": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bright_ti5_k": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scan_km": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "track_km": {
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "daynight": {
+          "enum": ["D", "N"]
+        }
+      },
+      "required": [
+        "id",
+        "latitude",
+        "longitude",
+        "acquired",
+        "age_s",
+        "satellite",
+        "confidence",
+        "tier",
+        "frp_mw",
+        "bright_ti4_k",
+        "bright_ti5_k",
+        "scan_km",
+        "track_km",
+        "daynight"
       ],
       "additionalProperties": false
     }

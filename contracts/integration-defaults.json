@@ -15,7 +15,14 @@
     "noaa_requests_per_minute": 30,
     "dwd_requests_per_minute": 10,
     "osm_min_interval_s": 1,
-    "photo_min_interval_s": 2
+    "photo_min_interval_s": 2,
+    "nasa_firms_min_interval_s": 10
   },
-  "aircraft_radius_unit": "km"
+  "aircraft_radius_unit": "km",
+  "firms_map_key": "",
+  "fire_radius_m": 250000,
+  "fire_radius_unit": "km",
+  "fire_interval_s": 900,
+  "fire_sensor_window_h": 24,
+  "fire_sensor_min_confidence": "nominal"
 }
