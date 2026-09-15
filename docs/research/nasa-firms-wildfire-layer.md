@@ -157,4 +157,10 @@ Serial is deliberate: the protocol has two ends and the card work depends on the
 
 - Verified by direct request (2026-09-14): keyless regional CSV files for SNPP, NOAA-20, NOAA-21 and MODIS exist and return data; the SNPP file held only NRT rows with a 3 h lag; `ETag` and `Last-Modified` are present but conditional requests returned 200; the status endpoint returns a text error for an invalid key.
 - Verified from documentation: Area API templates, sources, `DAY_RANGE` 1–5, the 5,000-per-10-minute limit, the estimator's weighting, column meanings, latency tiers, attribution text and disclaimer.
-- **Not verified:** the keyed Area API's exact CSV header (`instrument` column, confidence spelling) and real transaction weight, the host quirk, and whether the Area API supports conditional requests. These need a MAP_KEY and are the first spike task. No key was created and no household coordinates were sent to FIRMS during this research; the probe box was a generic Southern California rectangle.
+- **Verified with the user's MAP_KEY (2026-09-14, one NOAA-20 request, generic Southern California box, `DAY_RANGE=2`):**
+  - Header: `latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,instrument,confidence,version,bright_ti5,frp,daynight`. The keyed API includes `instrument` and spells confidence as letters (`l/n/h`); the keyless files omit `instrument` and use words. Parse by header name and accept both spellings.
+  - `acq_time` is **not zero-padded** (`943` for 09:43 UTC). Parse as an integer, then split hours and minutes.
+  - Response `content-type` is `text/plain;charset=UTF-8`, not `text/csv`; `cache-control: no-cache`; no `ETag` or `Last-Modified`, so there is nothing to revalidate against.
+  - Transaction weight: the status counter went from 0 to 4 after one `DAY_RANGE=2` VIIRS request, confirming 2 per source per day. Two sources per poll cost 8.
+  - The host quirk was not exercised; the key worked on `firms.modaps.eosdis.nasa.gov`, which is the only host the spec uses.
+- The key itself is stored only in the ignored root `tmp/` directory for acceptance testing and must never be committed, logged, or written into docs or memories.
