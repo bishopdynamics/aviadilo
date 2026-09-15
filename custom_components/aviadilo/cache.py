@@ -253,7 +253,7 @@ class Cache:
             >= (entry.validated_at if entry.validated_at is not None else entry.fetched_at)
             + 7776000
         ) or (
-            entry.provider in ("rainviewer", "noaa_mrms", "noaa_ksox")
+            entry.provider in ("rainviewer", "noaa_mrms", "noaa_ksox", "nasa_firms")
             and self.clock() >= entry.fetched_at + 86400
         )
 
@@ -335,7 +335,7 @@ class Cache:
         if "no-store" in directives:
             self._forget(name)
             return False
-        if entry.provider in ("rainviewer", "noaa_mrms", "noaa_ksox"):
+        if entry.provider in ("rainviewer", "noaa_mrms", "noaa_ksox", "nasa_firms"):
             entry = replace(entry, expires_at=min(entry.expires_at, entry.fetched_at + 86400))
         if self._retention_expired(entry):
             return False

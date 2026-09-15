@@ -38,6 +38,7 @@ class Clock:
         ("rainviewer", 1.2, 101),
         ("noaa_mrms", 2, 61),
         ("dwd_icon_global", 6, 21),
+        ("nasa_firms", 10, 4),
     ],
 )
 async def test_pacing(provider: str, interval: float, count: int) -> None:
@@ -278,3 +279,48 @@ async def test_ended_asset_work_clears_only_requesting_state(
     assert bucket.blocked is (preserved == "configuration_required")
     assert not scheduler.jobs
     await scheduler.close()
+
+
+async def test_unretried_request_can_still_block_a_lane() -> None:
+    """One poll that fans out over several requests keeps per-request failures
+    local, while a permanent rejection still disables the whole lane."""
+    clock = Clock()
+    queue = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0)
+    attempts = []
+
+    async def transient() -> None:
+        attempts.append("transient")
+        raise ProviderError(503)
+
+    async def rejected() -> None:
+        attempts.append("rejected")
+        raise ProviderError(403)
+
+    with pytest.raises(ProviderError):
+        await queue.request("nasa_firms", "a", transient, retry=False, block=True)
+    assert attempts == ["transient"]
+    assert queue.buckets["nasa_firms"].state == "cooldown"
+    assert not queue.buckets["nasa_firms"].blocked
+    with pytest.raises(ProviderBlocked):
+        await queue.request("nasa_firms", "b", rejected, retry=False, block=True)
+    assert attempts == ["transient", "rejected"]
+    assert queue.buckets["nasa_firms"].blocked
+    assert queue.buckets["nasa_firms"].state == "configuration_required"
+    with pytest.raises(ProviderBlocked):
+        await queue.request("nasa_firms", "c", rejected, retry=False, block=True)
+    assert attempts == ["transient", "rejected"]
+    await queue.close()
+
+
+async def test_unblocked_requests_still_fail_per_resource() -> None:
+    clock = Clock()
+    queue = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep)
+
+    async def rejected() -> None:
+        raise ProviderError(404)
+
+    with pytest.raises(ProviderError):
+        await queue.request("osm_standard", "tile", rejected, retry=False)
+    assert not queue.buckets["osm_standard"].blocked
+    assert queue.buckets["osm_standard"].state == "unavailable"
+    await queue.close()
