@@ -10,10 +10,13 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DEFAULTS, DOMAIN
 
 UNIT_SCALE = {"km": 1000, "mi": 1609.344, "nmi": 1852}
+CONFIDENCE_CHOICES = ["any", "nominal", "high"]
+MAX_FIRE_RADIUS_M = 500000
 
 
 def settings(data: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
@@ -72,6 +75,16 @@ def validate_settings(hass: HomeAssistant, config: dict[str, Any]) -> None:
     number(config["disk_cache_mib"], 128, 4096, integer=True)
     if not isinstance(config["background_collection"], bool):
         raise ValueError("Invalid background option")
+    map_key = config["firms_map_key"]
+    if not isinstance(map_key, str) or len(map_key) > 256 or map_key.strip() != map_key:
+        raise ValueError("Invalid NASA FIRMS MAP_KEY")
+    if config["fire_radius_unit"] not in UNIT_SCALE:
+        raise ValueError("Invalid unit")
+    number(config["fire_radius_m"], 1, MAX_FIRE_RADIUS_M)
+    number(config["fire_interval_s"], 300, 86400)
+    number(config["fire_sensor_window_h"], 1, 48)
+    if config["fire_sensor_min_confidence"] not in CONFIDENCE_CHOICES:
+        raise ValueError("Invalid minimum confidence")
     for key, default in DEFAULTS["provider_pacing"].items():
         interval = key.endswith("interval_s")
         number(
@@ -82,6 +95,13 @@ def validate_settings(hass: HomeAssistant, config: dict[str, Any]) -> None:
             else default,
             integer=not interval,
         )
+
+
+async def verify_key(hass: HomeAssistant, map_key: str) -> bool:
+    """One status call on save; an unreachable endpoint never blocks saving."""
+    from .providers.nasa_firms import verify_map_key
+
+    return await verify_map_key(async_get_clientsession(hass), map_key)
 
 
 def numeric(low: float, high: float, unit: str | None = None) -> selector.NumberSelector:
@@ -102,7 +122,13 @@ def choice(values: list[str]) -> selector.SelectSelector:
             options=[
                 selector.SelectOptionDict(
                     value=value,
-                    label={"adsb_fi": "adsb.fi", "adsb_lol": "ADSB.lol"}.get(value, value),
+                    label={
+                        "adsb_fi": "adsb.fi",
+                        "adsb_lol": "ADSB.lol",
+                        "any": "Any confidence",
+                        "nominal": "Nominal and high",
+                        "high": "High only",
+                    }.get(value, value),
                 )
                 for value in values
             ],
@@ -156,7 +182,7 @@ class SettingsForm:
                     except ValueError:
                         errors["base"] = "invalid_anchor"
                     else:
-                        return await self.advanced(None)
+                        return await self.fire(None)
                 else:
                     return await self.anchor(None)
             except (ValueError, KeyError, TypeError):
@@ -197,7 +223,7 @@ class SettingsForm:
             try:
                 resolve_anchor(self.owner.hass, anchor)
                 self.value["anchor"] = anchor
-                return await self.advanced(None)
+                return await self.fire(None)
             except (ValueError, KeyError, TypeError):
                 errors["base"] = "invalid_anchor"
         if self.anchor_kind == "zone":
@@ -219,6 +245,70 @@ class SettingsForm:
                 fields[marker] = numeric(-bound, bound, "°")
             schema = vol.Schema(fields)
         return self.owner.async_show_form(step_id="anchor", data_schema=schema, errors=errors)
+
+    async def fire(self, user_input: dict[str, Any] | None) -> ConfigFlowResult:
+        errors = {}
+        value = self.value
+        if user_input is not None:
+            candidate = deepcopy(value)
+            try:
+                unit = user_input["fire_radius_unit"]
+                # An omitted or blank key means the feature stays off, so a new
+                # installation can finish setup before signing up with FIRMS.
+                candidate["firms_map_key"] = user_input.get("firms_map_key") or ""
+                candidate.update(
+                    {
+                        key: user_input[key]
+                        for key in (
+                            "fire_radius_unit",
+                            "fire_interval_s",
+                            "fire_sensor_window_h",
+                            "fire_sensor_min_confidence",
+                        )
+                    }
+                )
+                candidate["fire_radius_m"] = (
+                    number(user_input["fire_radius"], 0, MAX_FIRE_RADIUS_M) * UNIT_SCALE[unit]
+                )
+                # The saved anchor is validated by its own step, not this one.
+                check = {**candidate, "anchor": {"kind": "custom", "latitude": 0, "longitude": 0}}
+                validate_settings(self.owner.hass, check)
+            except (ValueError, KeyError, TypeError):
+                errors["base"] = "invalid_settings"
+            else:
+                if candidate["firms_map_key"] and not await verify_key(
+                    self.owner.hass, candidate["firms_map_key"]
+                ):
+                    errors["base"] = "invalid_map_key"
+                else:
+                    self.value = candidate
+                    return await self.advanced(None)
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "firms_map_key", default=value["firms_map_key"]
+                ): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                vol.Required(
+                    "fire_radius",
+                    default=value["fire_radius_m"] / UNIT_SCALE[value["fire_radius_unit"]],
+                ): numeric(1, MAX_FIRE_RADIUS_M / 1000),
+                vol.Required("fire_radius_unit", default=value["fire_radius_unit"]): choice(
+                    list(UNIT_SCALE)
+                ),
+                vol.Required("fire_interval_s", default=value["fire_interval_s"]): numeric(
+                    300, 86400, "s"
+                ),
+                vol.Required(
+                    "fire_sensor_window_h", default=value["fire_sensor_window_h"]
+                ): numeric(1, 48, "h"),
+                vol.Required(
+                    "fire_sensor_min_confidence", default=value["fire_sensor_min_confidence"]
+                ): choice(CONFIDENCE_CHOICES),
+            }
+        )
+        return self.owner.async_show_form(step_id="fire", data_schema=schema, errors=errors)
 
     async def advanced(self, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         errors = {}
@@ -271,6 +361,9 @@ class AviadiloConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_anchor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self.form.anchor(user_input)
 
+    async def async_step_fire(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.form.fire(user_input)
+
     async def async_step_advanced(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -286,13 +379,16 @@ class AviadiloOptionsFlow(config_entries.OptionsFlowWithReload):
         self.form = SettingsForm(
             self, settings(dict(self.config_entry.data), dict(self.config_entry.options))
         )
-        return self.async_show_menu(step_id="init", menu_options=["user", "clear_cache"])
+        return self.async_show_menu(step_id="init", menu_options=["user", "fire", "clear_cache"])
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self.form.basic(user_input)
 
     async def async_step_anchor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self.form.anchor(user_input)
+
+    async def async_step_fire(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.form.fire(user_input)
 
     async def async_step_advanced(
         self, user_input: dict[str, Any] | None = None

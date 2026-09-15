@@ -124,9 +124,18 @@
         "adsb_lol_min_interval_s": 10,
         "rainviewer_requests_per_minute": 50,
         "noaa_requests_per_minute": 30,
-        "dwd_requests_per_minute": 10
+        "dwd_requests_per_minute": 10,
+        "osm_min_interval_s": 1,
+        "photo_min_interval_s": 2,
+        "nasa_firms_min_interval_s": 10
       },
-      "aircraft_radius_unit": "km"
+      "aircraft_radius_unit": "km",
+      "firms_map_key": "",
+      "fire_radius_m": 250000,
+      "fire_radius_unit": "km",
+      "fire_interval_s": 900,
+      "fire_sensor_window_h": 24,
+      "fire_sensor_min_confidence": "nominal"
     }
   },
   {
@@ -362,7 +371,8 @@
       "capabilities": {
         "aircraft": ["adsb_fi", "adsb_lol"],
         "radar": ["rainviewer", "noaa_mrms", "noaa_ksox"],
-        "wind": ["dwd_icon_global"]
+        "wind": ["dwd_icon_global"],
+        "fire": []
       },
       "policies": {
         "adsb_fi_min_interval_s": 2,
@@ -1639,6 +1649,362 @@
       "map": {
         "mode": "people"
       }
+    }
+  },
+  {
+    "name": "fire-hotspots",
+    "schema": "event",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [
+        {
+          "id": "nasa_firms:0123456789abcdef0123",
+          "latitude": 34.1234,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "N20",
+          "confidence": "high",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        },
+        {
+          "id": "nasa_firms:fedcba9876543210fedc",
+          "latitude": 34.9,
+          "longitude": -118.2,
+          "acquired": "2026-09-14T09:05:00Z",
+          "age_s": 32100,
+          "satellite": "N21",
+          "confidence": "nominal",
+          "tier": "urt",
+          "frp_mw": null,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "N"
+        },
+        {
+          "id": "nasa_firms:00112233445566778899",
+          "latitude": 33.5,
+          "longitude": -117.1,
+          "acquired": "2026-09-13T02:15:00Z",
+          "age_s": 143100,
+          "satellite": "N",
+          "confidence": "low",
+          "tier": "rt",
+          "frp_mw": 0,
+          "bright_ti4_k": null,
+          "bright_ti5_k": null,
+          "scan_km": null,
+          "track_km": null,
+          "daynight": "N"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "name": "fire-hotspots-empty",
+    "schema": "event",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [],
+      "truncated": false
+    }
+  },
+  {
+    "name": "fire-hotspots-truncated",
+    "schema": "event",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT"],
+      "records": [
+        {
+          "id": "nasa_firms:0123456789abcdef0123",
+          "latitude": 34.1234,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "N20",
+          "confidence": "high",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "name": "subscribe-fire",
+    "schema": "command",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "id": 1,
+      "type": "aviadilo/subscribe",
+      "entry_id": "synthetic",
+      "layers": {
+        "aircraft": true,
+        "radar": false,
+        "wind": false,
+        "fire": true
+      },
+      "radar_provider": "rainviewer",
+      "viewport": {
+        "south": 33,
+        "north": 35,
+        "west": -119,
+        "east": -117,
+        "zoom": 8
+      },
+      "revision": 0
+    }
+  },
+  {
+    "name": "status-four-layers",
+    "schema": "event",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 2,
+      "revision": 0,
+      "kind": "status",
+      "statuses": [
+        {
+          "layer": "aircraft",
+          "provider": "adsb_fi",
+          "state": "current",
+          "last_success": "2026-09-06T12:00:00Z",
+          "effective_interval_s": 10,
+          "message": null
+        },
+        {
+          "layer": "fire",
+          "state": "stale",
+          "provider": "nasa_firms",
+          "last_success": "2026-09-14T18:00:00Z",
+          "effective_interval_s": 900,
+          "message": "Only some FIRMS satellites answered the last poll"
+        }
+      ]
+    }
+  },
+  {
+    "name": "info-response-fire",
+    "schema": "info",
+    "valid": true,
+    "value": {
+      "schema_version": 1,
+      "entry_id": "synthetic",
+      "area": {
+        "latitude": 34,
+        "longitude": -118,
+        "radius_m": 50000
+      },
+      "capabilities": {
+        "aircraft": ["adsb_fi", "adsb_lol"],
+        "radar": ["rainviewer", "noaa_mrms", "noaa_ksox"],
+        "wind": ["dwd_icon_global"],
+        "fire": ["nasa_firms"]
+      },
+      "policies": {
+        "adsb_fi_min_interval_s": 2,
+        "adsb_lol_min_interval_s": 10,
+        "rainviewer_requests_per_minute": 50,
+        "noaa_requests_per_minute": 30,
+        "dwd_requests_per_minute": 10
+      },
+      "statuses": [
+        {
+          "layer": "aircraft",
+          "provider": "adsb_fi",
+          "state": "current",
+          "last_success": "2026-09-06T12:00:00Z",
+          "effective_interval_s": 10,
+          "message": null
+        },
+        {
+          "layer": "fire",
+          "state": "stale",
+          "provider": "nasa_firms",
+          "last_success": "2026-09-14T18:00:00Z",
+          "effective_interval_s": 900,
+          "message": "Only some FIRMS satellites answered the last poll"
+        }
+      ],
+      "heartbeat_s": 20,
+      "lease_s": 60,
+      "backend_memory_mib": 64
+    }
+  },
+  {
+    "name": "fire-bad-confidence",
+    "schema": "event",
+    "valid": false,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [
+        {
+          "id": "nasa_firms:0123456789abcdef0123",
+          "latitude": 34.1234,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "N20",
+          "confidence": "medium",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "name": "fire-latitude-out-of-range",
+    "schema": "event",
+    "valid": false,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [
+        {
+          "id": "nasa_firms:0123456789abcdef0123",
+          "latitude": 91,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "N20",
+          "confidence": "high",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "name": "fire-bad-identity",
+    "schema": "event",
+    "valid": false,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [
+        {
+          "id": "firms:0123456789abcdef",
+          "latitude": 34.1234,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "N20",
+          "confidence": "high",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "name": "fire-unknown-satellite",
+    "schema": "event",
+    "valid": false,
+    "value": {
+      "schema_version": 1,
+      "subscription_id": 1,
+      "revision": 0,
+      "kind": "fire-hotspots",
+      "provider": "nasa_firms",
+      "fetched_at": "2026-09-14T18:00:00Z",
+      "window_start": "2026-09-12T18:00:00Z",
+      "sources": ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
+      "records": [
+        {
+          "id": "nasa_firms:0123456789abcdef0123",
+          "latitude": 34.1234,
+          "longitude": -117.7211,
+          "acquired": "2026-09-14T17:42:00Z",
+          "age_s": 1080,
+          "satellite": "NPP",
+          "confidence": "high",
+          "tier": "nrt",
+          "frp_mw": 12.5,
+          "bright_ti4_k": 331.2,
+          "bright_ti5_k": 295.4,
+          "scan_km": 0.39,
+          "track_km": 0.36,
+          "daynight": "D"
+        }
+      ],
+      "truncated": false
     }
   }
 ]

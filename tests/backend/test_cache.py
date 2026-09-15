@@ -214,7 +214,12 @@ async def test_start_rejects_over_budget_file_before_read(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     "provider,product",
-    [("rainviewer", "radar"), ("noaa_mrms", "conus_bref_qcd"), ("noaa_ksox", "ksox_sr_bref")],
+    [
+        ("rainviewer", "radar"),
+        ("noaa_mrms", "conus_bref_qcd"),
+        ("noaa_ksox", "ksox_sr_bref"),
+        ("nasa_firms", "fire"),
+    ],
 )
 async def test_radar_product_retention(tmp_path: Path, provider: str, product: str) -> None:
     now = 100.0

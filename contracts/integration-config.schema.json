@@ -113,6 +113,11 @@
           "type": "number",
           "minimum": 2,
           "maximum": 3600
+        },
+        "nasa_firms_min_interval_s": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 86400
         }
       },
       "required": [
@@ -126,6 +131,31 @@
     },
     "aircraft_radius_unit": {
       "enum": ["km", "mi", "nmi"]
+    },
+    "firms_map_key": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "fire_radius_m": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 500000
+    },
+    "fire_radius_unit": {
+      "enum": ["km", "mi", "nmi"]
+    },
+    "fire_interval_s": {
+      "type": "number",
+      "minimum": 300,
+      "maximum": 86400
+    },
+    "fire_sensor_window_h": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 48
+    },
+    "fire_sensor_min_confidence": {
+      "enum": ["any", "nominal", "high"]
     }
   },
   "required": [
@@ -137,7 +167,13 @@
     "disk_cache_mib",
     "background_collection",
     "provider_pacing",
-    "aircraft_radius_unit"
+    "aircraft_radius_unit",
+    "firms_map_key",
+    "fire_radius_m",
+    "fire_radius_unit",
+    "fire_interval_s",
+    "fire_sensor_window_h",
+    "fire_sensor_min_confidence"
   ],
   "additionalProperties": false,
   "definitions": {}

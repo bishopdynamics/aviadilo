@@ -74,6 +74,7 @@ class Scheduler:
             "photos": Bucket(max(2, pacing.get("photo_min_interval_s", 2))),
             "adsb_fi": Bucket(max(2, pacing["adsb_fi_min_interval_s"])),
             "adsb_lol": Bucket(max(10, pacing["adsb_lol_min_interval_s"])),
+            "nasa_firms": Bucket(max(10, pacing.get("nasa_firms_min_interval_s", 10))),
         }
         for name, ceiling in (("rainviewer", 50), ("noaa", 30), ("dwd", 10)):
             limit = max(1, min(ceiling, pacing[f"{name}_requests_per_minute"]))
@@ -98,8 +99,18 @@ class Scheduler:
         )
 
     async def request[T](
-        self, provider: str, key: str, producer: Callable[[], Awaitable[T]], *, retry: bool = True
+        self,
+        provider: str,
+        key: str,
+        producer: Callable[[], Awaitable[T]],
+        *,
+        retry: bool = True,
+        block: bool | None = None,
     ) -> T:
+        """`retry` loops after a transient failure; `block` disables the lane on
+        a permanent rejection. Adapters that fan one poll out over several
+        requests take retry=False so a failed request returns to them, while
+        keeping block=True so a rejected key still stops the lane."""
         if self.closed:
             raise RuntimeError("Scheduler is closed")
         bucket_name = self.bucket_name(provider)
@@ -111,7 +122,11 @@ class Scheduler:
         if job is None:
             if len(self.jobs) >= self.max_pending:
                 raise QueueFull("Provider work queue is full")
-            job = Job(asyncio.create_task(self._run(bucket, producer, retry)))
+            job = Job(
+                asyncio.create_task(
+                    self._run(bucket, producer, retry, retry if block is None else block)
+                )
+            )
             self.jobs[identity] = job
         job.waiters += 1
         try:
@@ -143,7 +158,9 @@ class Scheduler:
                 pass
         return 0
 
-    async def _run[T](self, bucket: Bucket, producer: Callable[[], Awaitable[T]], retry: bool) -> T:
+    async def _run[T](
+        self, bucket: Bucket, producer: Callable[[], Awaitable[T]], retry: bool, block: bool
+    ) -> T:
         async with bucket.lock:
             while True:
                 if bucket.blocked:
@@ -168,7 +185,7 @@ class Scheduler:
                         result = await producer()
                 except ProviderError as error:
                     if error.status != 429 and error.status < 500:
-                        if not retry:
+                        if not block:
                             # Assets fail per resource. One missing/denied tile or
                             # avatar must not disable unrelated URLs in this lane.
                             bucket.state = "unavailable"

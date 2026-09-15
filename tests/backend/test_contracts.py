@@ -189,8 +189,11 @@ def test_isolated_ha_fixture_shapes_are_accepted_by_real_adapters(tmp_path: Path
     import time
 
     from custom_components.aviadilo.cache import Cache
+    from custom_components.aviadilo.const import FIRE_SOURCES
     from custom_components.aviadilo.providers.base import normalize
     from custom_components.aviadilo.providers.dwd_icon import parse_grid, parse_metadata
+    from custom_components.aviadilo.providers.nasa_firms import parse as parse_fire
+    from custom_components.aviadilo.providers.nasa_firms import timestamp as utc_text
     from custom_components.aviadilo.providers.noaa_ksox import NoaaKsoxProvider
     from custom_components.aviadilo.providers.noaa_mrms import NoaaMrmsProvider
     from custom_components.aviadilo.providers.rainviewer import RainViewerProvider
@@ -213,6 +216,38 @@ def test_isolated_ha_fixture_shapes_are_accepted_by_real_adapters(tmp_path: Path
     )
     validate("event", {**grid, "schema_version": 1, "subscription_id": 1, "revision": 0})
     assert grid["u_mps"][0] == 8 and grid["v_mps"][0] == 3
+    key = "fixture-map-key"
+    status = session.get(
+        "https://firms.modaps.eosdis.nasa.gov/mapserver/mapkey_status/", params={"MAP_KEY": key}
+    )
+    assert json.loads(status.body)["transaction_limit"] == 5000
+    for source in FIRE_SOURCES:
+        area = session.get(
+            "https://firms.modaps.eosdis.nasa.gov/api/area/csv/"
+            f"{key}/{source}/-120.4351,31.8517,-115.0049,36.3483/2"
+        )
+        records, dropped, capped = parse_fire(area.body, now)
+        assert len(records) == 4 and not dropped and not capped
+        assert {record["satellite"] for record in records} == {
+            "N21" if "NOAA21" in source else "N20"
+        }
+        assert {record["confidence"] for record in records} == {"high", "nominal", "low"}
+        assert {record["tier"] for record in records} == {"urt", "nrt", "rt"}
+        validate(
+            "event",
+            {
+                "kind": "fire-hotspots",
+                "provider": "nasa_firms",
+                "fetched_at": utc_text(now),
+                "window_start": utc_text(now - 172800),
+                "sources": [source],
+                "records": records,
+                "truncated": False,
+                "schema_version": 1,
+                "subscription_id": 1,
+                "revision": 0,
+            },
+        )
     with pytest.raises(RuntimeError, match="refuses"):
         session.get("https://unexpected.invalid/provider")
 

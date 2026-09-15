@@ -90,6 +90,19 @@ export function validateContract(name: SchemaName, value: unknown): void {
         );
     }
   }
+  if (data.kind === 'fire-hotspots') {
+    const records = data.records as { id: string }[];
+    const sources = data.sources as string[];
+    if (new Set(records.map((item) => item.id)).size !== records.length)
+      throw new ContractError('Duplicate fire hotspot IDs');
+    if (new Set(sources).size !== sources.length)
+      throw new ContractError('Duplicate fire sources');
+    if ((data.window_start as string) >= (data.fetched_at as string))
+      throw new ContractError('Fire window must start before the fetch time');
+    for (const item of records)
+      if (!item.id.startsWith(`${String(data.provider)}:`))
+        throw new ContractError('Fire hotspot identity provider mismatch');
+  }
   if (name === 'card-config' || name === 'card-config-v1') {
     const card = value as CardConfig;
     if ((card.map?.min_zoom ?? 2) > (card.map?.max_zoom ?? 18))
