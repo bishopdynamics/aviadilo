@@ -168,8 +168,9 @@ export function previewEvents(
       truncated,
       records: FIRE_FIXTURES.map((record, index) => ({
         id: `nasa_firms:synthetic${index}`,
-        latitude: 34.06 + index * 0.035,
-        longitude: -117.79 + index * 0.028,
+        // West of every synthetic aircraft so a click can only hit a hotspot.
+        latitude: 34.3 - index * 0.09,
+        longitude: -118.15 - index * 0.05,
         acquired: new Date(now - record.ageS * 1000).toISOString(),
         age_s: record.ageS,
         satellite: record.satellite,

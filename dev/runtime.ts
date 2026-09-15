@@ -107,6 +107,8 @@ function emit(id: number, subscription: Subscription) {
             ? 'fire'
             : event.kind;
     if (event.kind !== 'status' && !flags[layer]) continue;
+    // Without a MAP_KEY the integration publishes no fire product at all.
+    if (event.kind === 'fire-hotspots' && !fireKey) continue;
     subscription.callback({
       ...event,
       subscription_id: id,
@@ -419,6 +421,14 @@ const api = {
   attach(index: number) {
     document.querySelector('main')!.append(cards[index]);
   },
+  /** Container pixel for a coordinate, so tests can click a canvas hotspot. */
+  point(index: number, latitude: number, longitude: number) {
+    const value = inspect(index).map?.latLngToContainerPoint([
+      latitude,
+      longitude,
+    ]);
+    return value ? { x: value.x, y: value.y } : null;
+  },
   move(index: number, latitude: number, longitude: number, zoom = 9) {
     const x = inspect(index);
     x.viewport?.interact();
@@ -457,6 +467,29 @@ const api = {
           state: 'unavailable',
           message: 'Synthetic provider failure',
         })),
+      });
+    }
+  },
+  /** Report one layer state without pretending every source failed at once. */
+  fireStatus(
+    state: Extract<
+      SnapshotEvent,
+      { kind: 'status' }
+    >['statuses'][number]['state'],
+    message: string | null = null,
+  ) {
+    for (const [id, subscription] of subscriptions) {
+      const event = previewEvents().at(-1) as Extract<
+        SnapshotEvent,
+        { kind: 'status' }
+      >;
+      subscription.callback({
+        ...event,
+        subscription_id: id,
+        revision: subscription.message.revision,
+        statuses: event.statuses.map((status) =>
+          status.layer === 'fire' ? { ...status, state, message } : status,
+        ),
       });
     }
   },

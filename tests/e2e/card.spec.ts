@@ -2022,3 +2022,286 @@ for (const selector of [
     await expect(card.locator('.household-members')).toHaveCount(0);
     await expect(marker).toBeFocused();
   });
+
+async function enableFire(page: Page) {
+  await page
+    .locator('aviadilo-map')
+    .getByRole('button', { name: 'Fire', exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count ?? 0),
+    )
+    .toBe(3);
+}
+
+test('fire detections render with credits and popups without ever moving the shared map', async ({
+  page,
+}) => {
+  await runtime(page);
+  const card = page.locator('aviadilo-map');
+  await expect(
+    card.locator('.attribution').getByText('NASA FIRMS'),
+  ).toHaveCount(0);
+  const before = await page.evaluate(() => ({
+    center: window.aviadiloTest.inspect(0).center,
+    zoom: window.aviadiloTest.inspect(0).zoom,
+  }));
+  await enableFire(page);
+  // Nominal confidence and a 24 h window drop the low-confidence and 30 h rows.
+  expect(
+    await page.evaluate(() => window.aviadiloTest.inspect(0).fire),
+  ).toMatchObject({ count: 3, total: 5, truncated: false });
+  await expect(card.locator('.leaflet-fire-pane canvas')).toHaveCount(1);
+  const credit = card
+    .locator('.attribution')
+    .getByRole('link', { name: 'NASA FIRMS', exact: true });
+  await expect(credit).toBeVisible();
+  await expect(credit).toHaveAttribute(
+    'title',
+    /Fire Information for Resource Management System/,
+  );
+  await expect(credit).toHaveAttribute(
+    'href',
+    'https://www.earthdata.nasa.gov/data/tools/firms',
+  );
+  expect(
+    await page.evaluate(() => ({
+      center: window.aviadiloTest.inspect(0).center,
+      zoom: window.aviadiloTest.inspect(0).zoom,
+    })),
+  ).toEqual(before);
+  expect(
+    await page.evaluate(
+      () =>
+        window.aviadiloTest
+          .stats()
+          .calls.filter((call) => call.type === 'aviadilo/update_subscription')
+          .at(-1)?.layers,
+    ),
+  ).toEqual({ aircraft: true, radar: true, wind: true, fire: true });
+
+  const spot = (await page.evaluate(() =>
+    window.aviadiloTest.point(0, 34.3, -118.15),
+  ))!;
+  const box = (await card.locator('.map').boundingBox())!;
+  await page.mouse.click(box.x + spot.x, box.y + spot.y);
+  const popup = card.locator('.leaflet-popup-content');
+  await expect(popup).toContainText(
+    'Center of a 375 m satellite pixel. Heat detection, not necessarily a wildfire.',
+  );
+  await expect(popup).toContainText('Satellite: NOAA-20');
+  await expect(popup).toContainText('Tier: ultra real-time');
+  await expect(popup).toContainText('Fire radiative power: 42.5 MW');
+  await expect(
+    popup.getByRole('link', { name: 'NASA FIRMS', exact: true }),
+  ).toBeVisible();
+  // A refreshed poll keeps the open popup and never touches the viewport.
+  await page.evaluate(() => window.aviadiloTest.emit());
+  await expect(popup).toContainText('Center of a 375 m satellite pixel.');
+  expect(
+    await page.evaluate(() => ({
+      center: window.aviadiloTest.inspect(0).center,
+      zoom: window.aviadiloTest.inspect(0).zoom,
+    })),
+  ).toEqual(before);
+  expect(external).toEqual([]);
+});
+
+test('fire demand is area keyed, shared between viewers and dropped with a hidden card', async ({
+  page,
+}) => {
+  await runtime(page);
+  const fireOnly = {
+    schema_version: 2 as const,
+    type: 'custom:aviadilo-map' as const,
+    layers: {
+      aircraft: true,
+      radar: false,
+      wind: false,
+      people: true,
+      fire: true,
+    },
+  };
+  await page.evaluate((config) => window.aviadiloTest.config(0, config), {
+    layers: fireOnly.layers,
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count ?? 0),
+    )
+    .toBe(3);
+  const calls = (type: string) =>
+    page.evaluate(
+      (wanted) =>
+        window.aviadiloTest
+          .stats()
+          .calls.filter((call) => call.type === wanted),
+      type,
+    );
+  const selection = (await calls('aviadilo/update_subscription')).at(-1)!;
+  expect(selection.layers).toEqual({
+    aircraft: true,
+    radar: false,
+    wind: false,
+    fire: true,
+  });
+  // Fire is collected for the integration's area, so no real viewport is sent.
+  expect(selection.viewport).toEqual({
+    south: -1,
+    north: 1,
+    west: -1,
+    east: 1,
+    zoom: 2,
+  });
+  await page.evaluate((config) => window.aviadiloTest.add(config), fireOnly);
+  await expect
+    .poll(() => page.evaluate(() => window.aviadiloTest.stats().subscriptions))
+    .toBe(2);
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(1).fire?.count ?? 0),
+    )
+    .toBe(3);
+  const subscribes = (await calls('aviadilo/subscribe')).length;
+  const updates = (await calls('aviadilo/update_subscription')).length;
+  await page.evaluate(() => window.aviadiloTest.move(0, 34.4, -118.1, 10));
+  await page.waitForTimeout(700);
+  // A local pan or zoom changes nothing about what this card is asking for.
+  expect((await calls('aviadilo/subscribe')).length).toBe(subscribes);
+  expect((await calls('aviadilo/update_subscription')).length).toBe(updates);
+  expect(
+    await page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count),
+  ).toBe(3);
+  await page.evaluate(() => {
+    (document.querySelector('aviadilo-map') as HTMLElement).style.display =
+      'none';
+    window.aviadiloTest.detach(1);
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.aviadiloTest.stats().subscriptions))
+    .toBe(0);
+  expect(
+    await page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count),
+  ).toBe(0);
+});
+
+test('a missing FIRMS key asks for configuration and a failing source is reported', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await runtime(page);
+  const card = page.locator('aviadilo-map');
+  const indicator = card.getByRole('button', {
+    name: 'Map data needs attention',
+  });
+  await card.getByRole('button', { name: 'Fire', exact: true }).click();
+  await page.evaluate(() => window.aviadiloTest.fireKey(false));
+  await page.clock.fastForward(6000);
+  await page.clock.fastForward(20000);
+  await expect(indicator).toBeVisible();
+  await indicator.click();
+  const dialog = card.getByRole('dialog', { name: 'Map data status' });
+  await expect(dialog).toContainText('Fire · configuration required');
+  await expect(dialog).toContainText(
+    'Add a NASA FIRMS MAP_KEY in the Aviadilo integration options',
+  );
+  await expect(dialog).not.toContainText('Aircraft ·');
+  await page.evaluate(() => {
+    window.aviadiloTest.fireKey(true);
+    window.aviadiloTest.emit();
+  });
+  await page.clock.fastForward(6000);
+  await expect(dialog).toHaveCount(0);
+  await expect(indicator).toHaveCount(0);
+  await page.evaluate(() => window.aviadiloTest.sourceError());
+  await expect(indicator).toBeVisible();
+  await indicator.click();
+  await expect(dialog).toContainText('Fire · unavailable');
+  await expect(dialog).toContainText('Synthetic provider failure');
+  expect(
+    await page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count),
+  ).toBe(0);
+  // A partial poll still shows what is on the map, including the record cap.
+  await page.evaluate(() => {
+    window.aviadiloTest.fireTruncated(true);
+    window.aviadiloTest.emit();
+    window.aviadiloTest.fireStatus('stale');
+  });
+  await expect(dialog).toContainText('Fire · stale');
+  await expect(dialog).toContainText(/Fire · updated \d+ min ago/);
+  await expect(dialog).toContainText(/newest detection \d/);
+  await expect(dialog).toContainText('3 hotspots · showing the first 10,000');
+  expect(
+    await page.evaluate(() => window.aviadiloTest.inspect(0).fire?.truncated),
+  ).toBe(true);
+});
+
+test('graphical fire settings drive the layer from the card editor', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const card = page.locator('aviadilo-map');
+  await expect(card.locator('.aviadilo-aircraft-icon')).toHaveCount(3);
+  const editor = page.locator('aviadilo-map-editor');
+  const saved = () =>
+    page.evaluate(() => ({
+      fire: (document.querySelector('aviadilo-map') as AviadiloMap).config.fire,
+      enabled: (document.querySelector('aviadilo-map') as AviadiloMap).config
+        .layers!.fire,
+    }));
+  await editor
+    .locator('summary')
+    .filter({ hasText: /^Layers$/ })
+    .click();
+  await editor.getByRole('checkbox', { name: 'Fire', exact: true }).check();
+  await editor
+    .locator('summary')
+    .filter({ hasText: /^Fire hotspots$/ })
+    .click();
+  await expect(editor).toContainText(
+    'Detections are satellite heat sources, not confirmed wildfires',
+  );
+  await expect(editor.locator('#fire-min_confidence')).toHaveValue('nominal');
+  await expect(editor.locator('#fire-window_h')).toHaveValue('24');
+  await expect(
+    editor.getByRole('checkbox', { name: 'Size by fire power', exact: true }),
+  ).toBeChecked();
+  expect(await saved()).toEqual({
+    enabled: true,
+    fire: { min_confidence: 'nominal', window_h: 24, size_by_frp: true },
+  });
+  await editor.locator('#fire-min_confidence').selectOption('high');
+  const hours = editor.locator('#fire-window_h');
+  await hours.fill('6');
+  await hours.dispatchEvent('change');
+  await editor
+    .getByRole('checkbox', { name: 'Size by fire power', exact: true })
+    .uncheck();
+  expect(await saved()).toEqual({
+    enabled: true,
+    fire: { min_confidence: 'high', window_h: 6, size_by_frp: false },
+  });
+  // An out-of-range window is refused and never reaches the saved card.
+  await hours.fill('2');
+  await hours.dispatchEvent('change');
+  await expect(editor.getByRole('alert')).toBeVisible();
+  expect((await saved()).fire!.window_h).toBe(6);
+  await hours.fill('48');
+  await hours.dispatchEvent('change');
+  await expect(editor.getByRole('alert')).toHaveCount(0);
+  await editor.locator('#fire-min_confidence').selectOption('any');
+  await card.scrollIntoViewIfNeeded();
+  // Every synthetic detection qualifies once the filters are widened.
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count ?? 0),
+    )
+    .toBe(5);
+  await expect(
+    card.getByRole('button', { name: 'Fire', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    card.locator('.attribution').getByRole('link', { name: 'NASA FIRMS' }),
+  ).toBeVisible();
+});
