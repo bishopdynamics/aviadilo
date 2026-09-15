@@ -1,4 +1,4 @@
-import { LitElement, html, type PropertyValues } from 'lit';
+import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import * as L from 'leaflet';
 import { normalizeConfig } from './config/defaults';
 import type { CardConfig } from './config/types';
@@ -9,7 +9,14 @@ import { RadarController } from './layers/radar/controller';
 import { RadarLayer } from './layers/radar/layer';
 import { WindController } from './layers/wind/model';
 import { WindLayer } from './layers/wind/layer';
-import type { Info, SnapshotEvent, Viewport } from './data/types';
+import {
+  FireController,
+  fireStatusLine,
+  FIRE_KEY_MESSAGE,
+  FIRE_PROVIDER,
+} from './layers/fire/model';
+import { FireLayer } from './layers/fire/layer';
+import type { Info, LayerFlags, SnapshotEvent, Viewport } from './data/types';
 import {
   entityPoint,
   resolveAnchor,
@@ -43,6 +50,7 @@ import {
 } from './layers/people/model';
 import { PeopleLayer } from './layers/people/layer';
 import { LAYER_PANES, type LayerName } from './layers/types';
+import { label } from './localize/en';
 import './editor/editor';
 
 declare const __AVIADILO_VERSION__: string;
@@ -130,6 +138,9 @@ export class AviadiloMap extends LitElement {
   private radarLayer?: RadarLayer;
   private wind?: WindController;
   private windLayer?: WindLayer;
+  private fire?: FireController;
+  private fireLayer?: FireLayer;
+  private fireConfigKey = '';
   private unlisteners: (() => void)[] = [];
   private transportUnlisten?: () => void;
   private selectionKey = '';
@@ -142,7 +153,7 @@ export class AviadiloMap extends LitElement {
   private radarReady = false;
   private currentStatuses: Partial<
     Record<
-      'aircraft' | 'radar' | 'wind',
+      'aircraft' | 'radar' | 'wind' | 'fire',
       Extract<SnapshotEvent, { kind: 'status' }>['statuses'][number]
     >
   > = {};
@@ -167,6 +178,7 @@ export class AviadiloMap extends LitElement {
       aircraft: true,
       radar: false,
       wind: false,
+      fire: false,
       people: true,
     };
   }
@@ -178,14 +190,16 @@ export class AviadiloMap extends LitElement {
     // Local layer buttons survive style edits. Apply a saved layer setting only
     // when that setting changes, or when initializing this element.
     this.sessionLayers = Object.fromEntries(
-      (['aircraft', 'radar', 'wind', 'people'] as const).map((layer) => [
-        layer,
-        !next.map!.show_layer_buttons ||
-        !previous ||
-        previous.layers![layer] !== next.layers![layer]
-          ? !!next.layers![layer]
-          : this.sessionLayers[layer],
-      ]),
+      (['aircraft', 'radar', 'wind', 'fire', 'people'] as const).map(
+        (layer) => [
+          layer,
+          !next.map!.show_layer_buttons ||
+          !previous ||
+          previous.layers![layer] !== next.layers![layer]
+            ? !!next.layers![layer]
+            : this.sessionLayers[layer],
+        ],
+      ),
     ) as Record<LayerName, boolean>;
   }
   static async getConfigElement(): Promise<HTMLElement> {
@@ -578,22 +592,27 @@ export class AviadiloMap extends LitElement {
     this.lastWindValidTime = null;
     this.radarLayer?.dispose();
     this.windLayer?.dispose();
+    this.fireLayer?.dispose();
     this.aircraftLayer?.dispose();
     this.unlisteners.splice(0).forEach((stop) => stop());
     this.radar?.dispose();
     this.wind?.dispose();
+    this.fire?.dispose();
     this.aircraft?.dispose();
     this.client?.dispose();
     this.client = undefined;
     this.aircraft = undefined;
     this.radar = undefined;
     this.wind = undefined;
+    this.fire = undefined;
     this.radarLayer = undefined;
     this.windLayer = undefined;
+    this.fireLayer = undefined;
     this.aircraftLayer = undefined;
     this.selectionKey = '';
     this.currentStatuses = {};
     this.aircraftConfigKey = '';
+    this.fireConfigKey = '';
     this.radarConfigKey = '';
     this.radarReady = false;
   }
@@ -602,6 +621,7 @@ export class AviadiloMap extends LitElement {
     this.radar?.setVisible(false);
     this.wind?.setVisible(false);
     this.wind?.clear();
+    this.fire?.clear();
   }
   private compose(): void {
     if (!this.map || this.map.getZoom() === undefined) return;
@@ -610,6 +630,8 @@ export class AviadiloMap extends LitElement {
     this.aircraftLayer = new AircraftLayer(this.map, this.aircraft);
     this.wind = new WindController();
     this.windLayer = new WindLayer(this.map, this.wind);
+    this.fire = new FireController(this.config);
+    this.fireLayer = new FireLayer(this.map, this.fire);
     this.radar = new RadarController({
       loadTile: (tile, signal) =>
         this.client?.loadTile(tile, signal) ??
@@ -626,10 +648,12 @@ export class AviadiloMap extends LitElement {
       }),
       this.radar.subscribe(() => this.requestUpdate()),
       this.wind.subscribe(() => this.requestUpdate()),
+      this.fire.subscribe(() => this.requestUpdate()),
     );
   }
-  private flags() {
+  private flags(): LayerFlags {
     const map = this.config.map!.layout !== 'list';
+    const fire = map && this.sessionLayers.fire;
     return {
       aircraft:
         this.sessionLayers.aircraft &&
@@ -639,6 +663,9 @@ export class AviadiloMap extends LitElement {
             !!this.config.aircraft!.show_list)),
       radar: map && this.sessionLayers.radar,
       wind: map && this.sessionLayers.wind,
+      // Absent means false to the integration; sending it only when the layer
+      // is on keeps existing selections byte-identical until fire is used.
+      ...(fire ? { fire: true } : {}),
     };
   }
   private currentViewport(): Viewport | null {
@@ -679,6 +706,7 @@ export class AviadiloMap extends LitElement {
       return;
     }
     this.wind?.setVisible(visible && layers.wind);
+    if (!layers.fire) this.fire?.clear();
     if (!this.integration?.entry_id || !this.hasTransport(this.hass)) return;
     // Aircraft-only demand has no viewport semantics. Keep its selection stable
     // on local filter/fit changes; the integration owns the collection area.
@@ -738,6 +766,7 @@ export class AviadiloMap extends LitElement {
       this.holdFitUntilData = false;
       this.aircraft?.update(event);
     }
+    if (event.kind === 'fire-hotspots') this.fire?.update(event);
     if (event.kind === 'status')
       for (const status of event.statuses) {
         if (
@@ -746,6 +775,10 @@ export class AviadiloMap extends LitElement {
         )
           this.currentStatuses[status.layer] = status;
         if (status.layer === 'aircraft') this.aircraft?.setStatus(status);
+        if (status.layer === 'fire') {
+          this.fire?.setStatus(status);
+          if (status.state === 'unavailable') this.fire?.clear();
+        }
       }
     // Receive the current manifest while hidden; only then permit new tile loads.
     this.radar?.receive(event);
@@ -852,6 +885,11 @@ export class AviadiloMap extends LitElement {
       if (radarKey !== this.radarConfigKey) {
         this.radarConfigKey = radarKey;
         this.radar?.configure(this.config.radar!);
+      }
+      const fireKey = JSON.stringify(this.config.fire);
+      if (this.fire && fireKey !== this.fireConfigKey) {
+        this.fireConfigKey = fireKey;
+        this.fire.configure(this.config);
       }
       this.wind?.configure(this.config.wind!);
       this.syncDemand();
@@ -1057,6 +1095,41 @@ export class AviadiloMap extends LitElement {
         }),
       );
     }
+    if (flags.fire) {
+      const view = this.fire?.view();
+      const status = this.currentStatuses.fire;
+      // An empty capability list is the integration saying "no key configured",
+      // which is actionable before any status entry has been published.
+      const missingKey =
+        !!this.integration?.entry_id &&
+        !(this.integration.capabilities.fire ?? []).length;
+      const reported =
+        status && status.state !== 'current' && status.message
+          ? status.message
+          : null;
+      result.push(
+        external({
+          ...source('Fire', this.selectionKey),
+          state: missingKey
+            ? 'configuration-required'
+            : (status?.state ??
+              (view?.freshness.fetchedAt ? 'current' : 'loading')),
+          cause: missingKey
+            ? FIRE_KEY_MESSAGE
+            : (reported ??
+              (view?.freshness.fetchedAt
+                ? fireStatusLine(view.freshness)
+                : 'Waiting for fire detections for this area.')),
+          lastSuccess: status?.last_success ?? view?.freshness.fetchedAt,
+          ...(missingKey
+            ? {
+                recovery:
+                  'Get a free NASA FIRMS MAP_KEY and paste it into the Aviadilo integration options in Settings \u2192 Devices & services.',
+              }
+            : {}),
+        }),
+      );
+    }
     if (map && this.sessionLayers.people) {
       const config = this.config.people!;
       const missing = config.trackers!.some(
@@ -1122,6 +1195,7 @@ export class AviadiloMap extends LitElement {
     };
     if (radarSnapshot.displayedTime) this.lastRadarInspection = radarSnapshot;
     const windTime = this.wind?.view().grid?.valid_time ?? null;
+    const fireFreshness = this.fire?.view().freshness;
     if (windTime) this.lastWindValidTime = windTime;
     const pausedRadar =
       !this.activeVisible &&
@@ -1143,6 +1217,12 @@ export class AviadiloMap extends LitElement {
           reducedMotion: this.motionMedia?.matches ?? false,
           mode: this.config.wind!.mode!,
         },
+        fire: {
+          enabled: !!this.flags().fire,
+          fetchedAt: fireFreshness?.fetchedAt ?? null,
+          count: fireFreshness?.count ?? 0,
+          truncated: fireFreshness?.truncated ?? false,
+        },
       },
     });
   }
@@ -1158,7 +1238,8 @@ export class AviadiloMap extends LitElement {
         : null;
     const radar = map && this.flags().radar && this.radar?.view().displayedTime;
     const wind = map && this.flags().wind && this.wind?.view().grid;
-    const credits = [
+    const fire = map && !!this.flags().fire;
+    const credits: { name: string; url: string; title?: string }[] = [
       ...(map
         ? [
             {
@@ -1178,6 +1259,15 @@ export class AviadiloMap extends LitElement {
       ...(wind
         ? [{ name: 'DWD ICON-global', url: 'https://www.dwd.de/' }]
         : []),
+      ...(fire
+        ? [
+            {
+              name: FIRE_PROVIDER.name,
+              url: FIRE_PROVIDER.url,
+              title: FIRE_PROVIDER.acknowledgement,
+            },
+          ]
+        : []),
     ];
     return credits.length
       ? html`<div class="attribution" aria-label="Map data attribution">
@@ -1185,6 +1275,7 @@ export class AviadiloMap extends LitElement {
             (credit, index) =>
               html`${index ? ' · ' : ''}<a
                   href=${credit.url}
+                  title=${credit.title ?? nothing}
                   target="_blank"
                   rel="noopener noreferrer"
                   >${credit.name}</a
@@ -1220,14 +1311,14 @@ export class AviadiloMap extends LitElement {
             aria-label="Map layers"
           >
             ${this.config.map!.show_layer_buttons
-              ? (['aircraft', 'radar', 'wind', 'people'] as const).map(
+              ? (['aircraft', 'radar', 'wind', 'fire', 'people'] as const).map(
                   (layer) =>
                     html`<button
                       type="button"
                       aria-pressed=${String(this.sessionLayers[layer])}
                       @click=${() => this.toggle(layer)}
                     >
-                      ${layer[0].toUpperCase() + layer.slice(1)}
+                      ${label(layer)}
                     </button>`,
                 )
               : ''}${this.config.map!.show_recenter

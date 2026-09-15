@@ -49,6 +49,7 @@ export interface CardConfig {
     radar?: boolean;
     wind?: boolean;
     people?: boolean;
+    fire?: boolean;
     [k: string]: unknown;
   };
   radar?: {
@@ -70,6 +71,12 @@ export interface CardConfig {
     speed_unit?: 'km/h' | 'mph' | 'knots' | 'm/s';
     mode?: 'arrows' | 'barbs' | 'particles';
     color?: string;
+    [k: string]: unknown;
+  };
+  fire?: {
+    min_confidence?: 'any' | 'nominal' | 'high';
+    window_h?: number;
+    size_by_frp?: boolean;
     [k: string]: unknown;
   };
   people?: {

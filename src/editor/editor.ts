@@ -16,7 +16,7 @@ import {
   AIRCRAFT_KIND_LABELS,
   type AircraftKind,
 } from '../layers/aircraft/classification';
-import { label } from '../localize/en';
+import { label, panelLabel } from '../localize/en';
 import { anchorControl } from './map-panel';
 import { windControls } from './wind-panel';
 import { trackerControls } from './people-panel';
@@ -337,11 +337,12 @@ export class AviadiloEditor extends LitElement {
         'aircraft',
         'radar',
         'wind',
+        'fire',
         'freshness',
       ].map(
         (panel) =>
           html`<details ?open=${panel === 'map'}>
-            <summary>${label(panel)}</summary>
+            <summary>${panelLabel(panel)}</summary>
             ${panel === 'radar'
               ? html`<p>
                   Latest shows the newest radar frame. Loop automatically plays
@@ -353,6 +354,12 @@ export class AviadiloEditor extends LitElement {
                   Unchecked, overlapping markers spread into individual icons.
                   Grouping includes the You are here marker when it overlaps
                   people.
+                </p>`
+              : ''}
+            ${panel === 'fire'
+              ? html`<p>
+                  Detections are satellite heat sources, not confirmed
+                  wildfires.
                 </p>`
               : ''}
             ${panel === 'wind'
@@ -388,10 +395,16 @@ export class AviadiloEditor extends LitElement {
         </p>
         ${this.inspection.state === 'matched'
           ? html`${!this.inspection.snapshot.visible
-              ? html`<p>Card is not visible; data collection is paused.</p>`
-              : ''}${radarInspection(this.inspection.snapshot.radar)}
-            ${windInspection(this.inspection.snapshot.wind)}
-            ${issueDetails(this.inspection.snapshot.issues)}`
+                ? html`<p>Card is not visible; data collection is paused.</p>`
+                : ''}${radarInspection(this.inspection.snapshot.radar)}
+              ${windInspection(this.inspection.snapshot.wind)}
+              <p>
+                Fire hotspots:
+                ${this.inspection.snapshot.fire.enabled
+                  ? `${this.inspection.snapshot.fire.count} shown${this.inspection.snapshot.fire.truncated ? ' (truncated)' : ''}`
+                  : 'layer off'}
+              </p>
+              ${issueDetails(this.inspection.snapshot.issues)}`
           : html`<p>
               ${this.inspection.state === 'ambiguous'
                 ? 'More than one equally close matching card is mounted. Inspection is unavailable until a unique card matches.'
