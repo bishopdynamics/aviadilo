@@ -4,6 +4,7 @@ Aircraft, weather and household locations on one Home Assistant map. Aviadilo wo
 
 - **Aircraft:** see nearby planes and helicopters, open their details, and filter by aircraft type.
 - **Weather:** add rain radar and wind arrows, barbs or animated particles.
+- **Fire hotspots:** show NASA satellite heat detections around your home, coloured by how recently they were seen.
 - **People:** show people already tracked by Home Assistant, keep distant travellers out of the view, and spread overlapping icons apart.
 - **Your layout:** choose light or dark maps, hide layer buttons, or let the map fill the page height.
 
@@ -52,6 +53,19 @@ Set up the integration once. You can change the collection area later through **
 4. In the card editor, open **People** and add a nearby **person** entity. Direct **device_tracker** entities work too. Skip this if you only want aircraft and weather.
 5. **Save** the card, then click **Done** to leave dashboard editing.
 
+### 4. Turn on fire hotspots (optional)
+
+Fire hotspots come from NASA's Fire Information for Resource Management System (FIRMS). They need a free key, which you enter once.
+
+1. Open the [FIRMS MAP_KEY page](https://firms.modaps.eosdis.nasa.gov/api/map_key/) and request a key. It arrives by email and is free for personal use.
+2. In Home Assistant, go to **Settings → Devices & services → Aviadilo → Configure** and open **Fire hotspots (NASA FIRMS)**.
+3. Paste the key into **NASA FIRMS MAP_KEY** and submit. The same page sets how far around your home to look and how far back to search.
+4. On your dashboard card, press the **Fire** layer button, or turn on **Layers → Fire** in the card editor to have it on every time the card loads.
+
+Under **Fire hotspots** in the card editor you can raise the **Minimum confidence**, change **Hours to show** between 6 and 48, and turn off **Size by fire power** if you would rather every detection be the same size. Select a hotspot to see when it was recorded, which satellite saw it, its confidence and its fire radiative power.
+
+**Read these detections carefully.** They are satellite heat detections, not confirmed wildfires: a controlled burn, a flare stack or a hot industrial roof can all appear. Each point is the centre of a 375 m satellite pixel, not the edge of a fire. The satellites pass overhead only a few times a day, so a new fire can stay invisible for hours, and cloud or smoke can hide one completely. **Never use this layer as evacuation guidance.** Keep Watch Duty, your local emergency service or official alerts for that.
+
 The card loads automatically with the integration. All setup above uses the graphical interface; no YAML or manual JavaScript resource is needed. [Home Assistant dashboard help](https://www.home-assistant.io/dashboards/dashboards/#creating-a-new-dashboard).
 
 ## Your first map
@@ -86,6 +100,7 @@ If an update is missing, open Aviadilo's **⋮ → Update information** menu in 
 | Aviadilo is missing from **Add integration** | Confirm HACS finished downloading it as an **Integration**, then restart HA. |
 | Aviadilo is missing from the card picker | Finish integration setup in step 2, then reload the browser page. |
 | A person is missing | Select their entity in the card editor, check its location in HA, and check the people-radius filter. |
+| The Fire layer asks for configuration | Add a NASA FIRMS MAP_KEY under **Settings → Devices & services → Aviadilo → Configure → Fire hotspots**. |
 | A layer is unavailable or tiles stay blank | Open **Map data needs attention** on the card or **Live inspection** in the editor for the specific cause. |
 
 See [detailed troubleshooting](docs/user-guide.md#updates-and-troubleshooting) or [open an issue](https://github.com/bishopdynamics/aviadilo/issues). Include your Aviadilo and HA versions, browser/device, steps to reproduce, and the exact message. Remove personal details from screenshots shared publicly.
