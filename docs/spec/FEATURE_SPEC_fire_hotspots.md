@@ -1,6 +1,6 @@
 # SPEC: Fire hotspots layer and sensors (NASA FIRMS)
 
-- **Status:** draft — awaiting user approval of the open questions below.
+- **Status:** approved — user confirmed the sensor set and is obtaining a MAP_KEY (2026-09-14).
 - **Inputs:** [research](../research/nasa-firms-wildfire-layer.md), Elefant board card #15 `wildfire-map-layer`, user decisions of 2026-09-14 (require a MAP_KEY; HA sensor entities in v1; 250 km / 24 h defaults; no MODIS; perimeters undecided, treated as deferred).
 - **Supersedes:** the ROOT_SPEC non-goal "wildfire overlays" for this addendum only.
 
@@ -21,7 +21,7 @@ Add an always-on fire-awareness layer to Aviadilo so Southern California fire se
 ## Non-Goals
 
 - Fire perimeters, incident names, evacuation zones, cameras, red flag warnings or any second fire source (phase 2 candidates, see Deferred).
-- MODIS or Landsat sources, the FIRMS US/Canada host, WFS or WMS access paths.
+- Suomi NPP, MODIS or Landsat sources, the FIRMS US/Canada host, WFS or WMS access paths.
 - A keyless mode using the hourly regional CSV files.
 - `geo_location` entities per detection or per cluster, notifications, or any alerting logic beyond exposing sensors.
 - Clustering, ignore zones, learned persistent heat sources, or footprint polygons (follow-ups).
@@ -31,11 +31,12 @@ Add an always-on fire-awareness layer to Aviadilo so Southern California fire se
 
 | Decision | Choice | Rationale / alternatives considered |
 | --- | --- | --- |
-| Source and access path | FIRMS Area API, CSV, sources `VIIRS_SNPP_NRT`, `VIIRS_NOAA20_NRT`, `VIIRS_NOAA21_NRT`, one request per source, bbox derived from the anchor and fire radius | Keyed path gives 15-minute freshness and US real-time rows within minutes; regional files are hourly, NRT-only and whole-CONUS; WFS caps at 1,000 features; WMS is raster only. User chose to require the key. |
+| Source and access path | FIRMS Area API, CSV, sources `VIIRS_NOAA20_NRT` and `VIIRS_NOAA21_NRT`, one request per source, bbox derived from the anchor and fire radius | Keyed path gives 15-minute freshness and US real-time rows within minutes; regional files are hourly, NRT-only and whole-CONUS; WFS caps at 1,000 features; WMS is raster only. User chose to require the key. **Suomi NPP is excluded:** NASA and NOAA end Suomi NPP product delivery at 13:00 UTC on 2026-11-01 ([notice](https://www.earthdata.nasa.gov/data/alerts-outages/suomi-npp-data-product-delivery-cease-november-1-2026)); shipping a source that dies weeks after release is not worth an option. |
+| Per-source isolation | Each source is its own scheduler request and cache entry; a failing source leaves the others published, `sources` lists what succeeded, and the layer state is `stale` rather than `unavailable` while at least one source is current | A retired, empty or erroring source must not blank the layer. Sources are a constant list in `const.py`, so adding or removing one later is a one-line change. |
 | Key requirement | MAP_KEY is required. Empty key = feature off: no producer, no sensors, card layer reports `configuration_required` with a message naming the options page | Keeps one fetch path and one test matrix. The key is a free one-time email signup. |
 | Background collection | When a key is configured, the `fire` product is always desired in `reconcile()`, independent of viewers | Sensors must be current without a kiosk open. Budget is under 1 % of the allowance so there is no reason to gate it. No separate toggle. |
 | Day range | Always request `DAY_RANGE=2` (today and yesterday UTC), then filter to the window client-side and sensor-side | `DAY_RANGE=1` means "today UTC" and is nearly empty every evening Pacific time. Two days covers any trailing 48 h window at 2 transactions per source per day. |
-| Cadence and floors | Producer interval `fire_interval_s` default 900 s, minimum 300 s; lane spacing `nasa_firms_min_interval_s` default 10 s between the three source requests | 12 transactions per poll against 5,000 per 10 minutes; the 300 s floor keeps even a misconfigured installation under 0.5 %. Follows the aircraft pattern: lane spacing plus producer interval. |
+| Cadence and floors | Producer interval `fire_interval_s` default 900 s, minimum 300 s; lane spacing `nasa_firms_min_interval_s` default 10 s between the two source requests | 8 transactions per poll against 5,000 per 10 minutes; the 300 s floor keeps even a misconfigured installation under 0.4 %. Follows the aircraft pattern: lane spacing plus producer interval. |
 | Radius | Own setting `fire_radius` with the existing radius/unit selector pattern, default 250 km, maximum 500 km; bbox from the anchor | Useful fire range differs from the aircraft radius. Any box under 60° costs the same. |
 | Window | Card `fire.window_h` 6–48, default 24; sensor window `fire_sensor_window_h` 1–48, default 24 | Bounded by the two-day request. Card and sensors are independent consumers with their own filters. |
 | Confidence | Card `fire.min_confidence` any/nominal/high, default nominal; sensor `fire_sensor_min_confidence`, default nominal | Low confidence is sun glint or weak anomalies; nominal removes most industrial false positives without hiding real fires. |
@@ -56,7 +57,7 @@ Add an always-on fire-awareness layer to Aviadilo so Southern California fire se
 
 ### Integration
 
-**Provider `custom_components/aviadilo/providers/nasa_firms.py`.** A `RadiusProvider`-shaped adapter with three differences: the URL carries the key while the cache key does not, the body is CSV, and one `fetch()` performs three sequential source requests through the scheduler lane and merges the results. Parse with the stdlib `csv` module in the executor. Accept both confidence spellings (`l/n/h`, `low/nominal/high`). Reject rows with missing or out-of-range coordinates, unparsable `acq_date`/`acq_time`, or unknown satellite codes. Cap at 10,000 records and 4 MiB per response, setting `truncated`. Clip to the fire radius with `within_area()`. Derive `tier` from the `version` suffix (`URT`, `RT`, else `NRT`). Compute `age_s` from `acq_date`+`acq_time` (UTC) at fetch time. Cache each source response under `nasa_firms:{source}:{west},{south},{east},{north}:{day_range}` with 24 h retention.
+**Provider `custom_components/aviadilo/providers/nasa_firms.py`.** A `RadiusProvider`-shaped adapter with three differences: the URL carries the key while the cache key does not, the body is CSV, and one `fetch()` performs one request per configured source through the scheduler lane and merges whatever succeeded, recording failed sources without aborting the poll. Parse with the stdlib `csv` module in the executor. Accept both confidence spellings (`l/n/h`, `low/nominal/high`). Reject rows with missing or out-of-range coordinates, unparsable `acq_date`/`acq_time`, or unknown satellite codes. Cap at 10,000 records and 4 MiB per response, setting `truncated`. Clip to the fire radius with `within_area()`. Derive `tier` from the `version` suffix (`URT`, `RT`, else `NRT`). Compute `age_s` from `acq_date`+`acq_time` (UTC) at fetch time. Cache each source response under `nasa_firms:{source}:{west},{south},{east},{north}:{day_range}` with 24 h retention.
 
 Record shape (Python `Hotspot` TypedDict, JSON schema `Hotspot`):
 
@@ -66,7 +67,7 @@ Record shape (Python `Hotspot` TypedDict, JSON schema `Hotspot`):
 | `latitude`, `longitude` | number | Pixel center |
 | `acquired` | UTC ISO string | From `acq_date`+`acq_time` |
 | `age_s` | number 0–172800 | At fetch time |
-| `satellite` | `N` \| `N20` \| `N21` | |
+| `satellite` | `N20` \| `N21` \| `N` | `N` (Suomi NPP) is accepted by the parser for completeness but not requested |
 | `confidence` | `low` \| `nominal` \| `high` | |
 | `tier` | `nrt` \| `rt` \| `urt` | |
 | `frp_mw` | number ≥ 0 or null | |
@@ -124,17 +125,17 @@ README gains a "Fire hotspots" section under setup: get a free MAP_KEY from the 
 
 ## Open Questions
 
-- Are the three sensors (count, nearest distance, newest detection) the right v1 set, or does the user want max-FRP or per-cluster `geo_location` entities in v1?
-- Will the user sign up for a FIRMS MAP_KEY before slice 3 so acceptance can run against the live API? Slices 1–2 use fakes and need no key.
+None. The user confirmed the three-sensor set and is obtaining a MAP_KEY for slice 3; slices 1–2 use fakes.
 
 ## Deferred / Follow-ups
 
 - Phase 2 fire sources: NIFC WFIGS perimeters and incident points, CAL FIRE incidents, NWS red flag warnings (user undecided 2026-09-14).
 - `geo_location` entities per cluster, max-FRP sensor, notifications.
 - 1 km clustering, ignore zones, learned persistent heat sources, footprint rectangles, keyboard focus for hotspots.
-- Keyless hourly regional CSV mode; FIRMS US/Canada `/usfs/` API on the `firms2` host; MODIS.
+- Keyless hourly regional CSV mode; FIRMS US/Canada `/usfs/` API on the `firms2` host; MODIS; Suomi NPP for the weeks before its 2026-11-01 retirement.
 - Conditional-request support if the Area API turns out to send validators.
 
 ## Change Log
 
 - 2026-09-14 — created from the research document and the user's decisions.
+- 2026-09-14 — approved. Suomi NPP dropped from the source list after the user spotted NASA's retirement notice; per-source failure isolation and a constant source list added. Budget note updated to 8 transactions per poll.

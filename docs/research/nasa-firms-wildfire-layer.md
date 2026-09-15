@@ -12,6 +12,8 @@ Research pass, 2026-09-14. This is a proposal for discussion, not an approved sp
 
 ## 2. NASA FIRMS findings
 
+> **Update 2026-09-14 (user-spotted):** NASA and NOAA end delivery of all Suomi NPP products at 13:00 UTC on 2026-11-01 ([NASA notice](https://www.earthdata.nasa.gov/data/alerts-outages/suomi-npp-data-product-delivery-cease-november-1-2026), [NESDIS notice](https://www.nesdis.noaa.gov/news/cessation-of-suomi-national-polar-orbiting-partnership-s-npp-data-users-onafter-november-01-2026)). The spec therefore requests only NOAA-20 and NOAA-21; references to three VIIRS sources below predate that decision.
+
 ### 2.1 Access paths
 
 | Path | Key | Area | Freshness | Notes |
