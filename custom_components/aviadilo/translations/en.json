@@ -25,7 +25,7 @@
       },
       "fire": {
         "title": "Fire hotspots (NASA FIRMS)",
-        "description": "A free NASA FIRMS MAP_KEY is required. Detections are heat sources, not confirmed wildfires.",
+        "description": "Optional at setup: leave the MAP_KEY blank to finish without the fire layer. A free NASA FIRMS MAP_KEY is required only to turn the fire layer and its sensors on, and can be added here later. Detections are heat sources, not confirmed wildfires.",
         "data": {
           "firms_map_key": "NASA FIRMS MAP_KEY",
           "fire_radius": "Fire radius (in selected units)",
@@ -85,7 +85,7 @@
       },
       "fire": {
         "title": "Fire hotspots (NASA FIRMS)",
-        "description": "A free NASA FIRMS MAP_KEY is required. Detections are heat sources, not confirmed wildfires.",
+        "description": "Optional at setup: leave the MAP_KEY blank to finish without the fire layer. A free NASA FIRMS MAP_KEY is required only to turn the fire layer and its sensors on, and can be added here later. Detections are heat sources, not confirmed wildfires.",
         "data": {
           "firms_map_key": "NASA FIRMS MAP_KEY",
           "fire_radius": "Fire radius (in selected units)",

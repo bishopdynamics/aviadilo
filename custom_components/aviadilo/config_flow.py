@@ -253,11 +253,13 @@ class SettingsForm:
             candidate = deepcopy(value)
             try:
                 unit = user_input["fire_radius_unit"]
+                # An omitted or blank key means the feature stays off, so a new
+                # installation can finish setup before signing up with FIRMS.
+                candidate["firms_map_key"] = user_input.get("firms_map_key") or ""
                 candidate.update(
                     {
                         key: user_input[key]
                         for key in (
-                            "firms_map_key",
                             "fire_radius_unit",
                             "fire_interval_s",
                             "fire_sensor_window_h",
@@ -283,7 +285,7 @@ class SettingsForm:
                     return await self.advanced(None)
         schema = vol.Schema(
             {
-                vol.Required(
+                vol.Optional(
                     "firms_map_key", default=value["firms_map_key"]
                 ): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)

@@ -214,6 +214,60 @@ async def test_options_preserve_future_fields_units_and_reload(
     assert reopened["data_schema"]({})["aircraft_radius"] == pytest.approx(10)
 
 
+async def test_first_run_completes_without_a_map_key(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new installation signs up with FIRMS later, or never."""
+    from custom_components.aviadilo import config_flow as module
+
+    monkeypatch.setattr(hass.config_entries, "async_setup", AsyncMock(return_value=True))
+    session, calls = status_session(StatusResponse())
+    monkeypatch.setattr(module, "async_get_clientsession", lambda hass: session)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], basic())
+    assert result["step_id"] == "fire"
+    # The installer submits the step without touching the key field at all.
+    omitted = {key: value for key, value in fire().items() if key != "firms_map_key"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], omitted)
+    assert result["step_id"] == "advanced"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], deepcopy(DEFAULTS["provider_pacing"])
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert not calls
+    assert result["data"]["firms_map_key"] == ""
+    assert result["data"] == DEFAULTS
+    validate(
+        result["data"], json.loads(Path("contracts/integration-config.schema.json").read_text())
+    )
+    service = AviadiloService(hass, dict(result["data"]))
+    await service.start()
+    try:
+        assert "fire" not in service.producers and service.fire_adapter is None
+        assert "fire" not in service.tasks
+        assert service.info()["capabilities"]["fire"] == []
+    finally:
+        await service.close()
+
+
+@pytest.mark.parametrize("empty", ["", None])
+async def test_an_empty_key_is_stored_as_the_feature_being_off(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, empty: str | None
+) -> None:
+    from custom_components.aviadilo import config_flow as module
+
+    session, calls = status_session(StatusResponse())
+    monkeypatch.setattr(module, "async_get_clientsession", lambda hass: session)
+    flow = AviadiloConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": "user"}
+    await flow.async_step_user(basic())
+    result = await flow.async_step_fire(fire(firms_map_key=empty))
+    assert result["step_id"] == "advanced"
+    assert flow.form.value["firms_map_key"] == ""
+    assert not calls
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -304,9 +358,10 @@ async def test_options_menu_offers_the_fire_step(
     assert result["step_id"] == "fire"
     assert result["data_schema"] is not None
     assert result["data_schema"]({}) == fire()
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], fire(fire_sensor_min_confidence="high", fire_sensor_window_h=6)
-    )
+    changed = fire(fire_sensor_min_confidence="high", fire_sensor_window_h=6)
+    # Clearing the field in options turns the feature back off.
+    del changed["firms_map_key"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], changed)
     assert result["step_id"] == "advanced"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], deepcopy(DEFAULTS["provider_pacing"])
@@ -315,6 +370,7 @@ async def test_options_menu_offers_the_fire_step(
     assert entry.options["fire_sensor_min_confidence"] == "high"
     assert entry.options["fire_sensor_window_h"] == 6
     assert entry.options["fire_radius_m"] == 250000
+    assert entry.options["firms_map_key"] == ""
 
 
 @pytest.mark.parametrize("confirm", [False, True])
