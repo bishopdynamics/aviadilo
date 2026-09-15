@@ -85,6 +85,50 @@ Band 0:
     ).encode()
 
 
+FIRE_COLUMNS = (
+    "latitude",
+    "longitude",
+    "bright_ti4",
+    "scan",
+    "track",
+    "acq_date",
+    "acq_time",
+    "satellite",
+    "instrument",
+    "confidence",
+    "version",
+    "bright_ti5",
+    "frp",
+    "daynight",
+)
+
+
+def fire_csv(now: float, source: str) -> bytes:
+    """Keyed Area API shape: unpadded acq_time and single-letter confidence."""
+    satellite = "N21" if "NOAA21" in source else "N20"
+    rows = []
+    for index in range(4):
+        moment = datetime.fromtimestamp(now - index * 5400, UTC)
+        cells = {
+            "latitude": f"{33.71638 + index * 0.06:.5f}",
+            "longitude": f"{-117.7113 + index * 0.05:.4f}",
+            "bright_ti4": f"{307.7 + index:.1f}",
+            "scan": "0.38",
+            "track": "0.36",
+            "acq_date": moment.strftime("%Y-%m-%d"),
+            "acq_time": str(moment.hour * 100 + moment.minute),
+            "satellite": satellite,
+            "instrument": "VIIRS",
+            "confidence": ["h", "nominal", "l", "n"][index],
+            "version": ["2.0URT", "2.0NRT", "2.0RT", "2.0NRT"][index],
+            "bright_ti5": f"{291.88 + index:.2f}",
+            "frp": ["12.5", "", "3.25", "0.69"][index],
+            "daynight": "D" if 14 <= moment.hour < 26 else "N",
+        }
+        rows.append(",".join(cells[name] for name in FIRE_COLUMNS))
+    return ("\n".join([",".join(FIRE_COLUMNS), *rows]) + "\n").encode()
+
+
 class Response:
     def __init__(self, body: bytes, content_type: str) -> None:
         self.body = body
@@ -188,6 +232,21 @@ class FixtureSession:
 <eastBoundLongitude>-60</eastBoundLongitude></EX_GeographicBoundingBox>
 </Layer></Capability></WMS_Capabilities>"""
             return Response(xml.encode(), "text/xml")
+        if host == "firms.modaps.eosdis.nasa.gov":
+            # Any MAP_KEY is accepted offline; the real key never leaves the host.
+            if parsed.path.startswith("/mapserver/mapkey_status"):
+                report = {
+                    "current_transactions": 12,
+                    "transaction_limit": 5000,
+                    "transaction_interval": "10 minutes",
+                }
+                return Response(json.dumps(report).encode(), "application/json")
+            parts = parsed.path.strip("/").split("/")
+            if len(parts) < 6 or parts[:3] != ["api", "area", "csv"]:
+                raise ValueError("Unsupported synthetic FIRMS area request")
+            response = Response(fire_csv(now, parts[4]), "text/plain")
+            response.headers["Cache-Control"] = "no-cache"
+            return response
         if host == "maps.dwd.de":
             body = (
                 wind_description(now)
@@ -199,7 +258,7 @@ class FixtureSession:
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    from custom_components.aviadilo import service
+    from custom_components.aviadilo import config_flow, service
     from custom_components.aviadilo.providers import photos
 
     session = FixtureSession()
@@ -208,6 +267,8 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         return cast(ClientSession, session)
 
     vars(service)["async_get_clientsession"] = provider_session
+    # The options flow verifies a MAP_KEY over the same synthetic transport.
+    vars(config_flow)["async_get_clientsession"] = provider_session
 
     # Only replace upstream HTTP, preserving authorization, URL policy, image
     # normalization, scheduler and private/public production caches.
