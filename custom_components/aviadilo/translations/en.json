@@ -23,6 +23,18 @@
           "longitude": "Longitude"
         }
       },
+      "fire": {
+        "title": "Fire hotspots (NASA FIRMS)",
+        "description": "A free NASA FIRMS MAP_KEY is required. Detections are heat sources, not confirmed wildfires.",
+        "data": {
+          "firms_map_key": "NASA FIRMS MAP_KEY",
+          "fire_radius": "Fire radius (in selected units)",
+          "fire_radius_unit": "Fire radius units",
+          "fire_interval_s": "Requested fire interval",
+          "fire_sensor_window_h": "Sensor detection window",
+          "fire_sensor_min_confidence": "Sensor minimum confidence"
+        }
+      },
       "advanced": {
         "title": "Conservative provider pacing",
         "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits.",
@@ -33,13 +45,15 @@
           "noaa_requests_per_minute": "Shared NOAA requests per minute",
           "dwd_requests_per_minute": "DWD requests per minute",
           "osm_min_interval_s": "OpenStreetMap minimum interval",
-          "photo_min_interval_s": "External photo minimum interval"
+          "photo_min_interval_s": "External photo minimum interval",
+          "nasa_firms_min_interval_s": "NASA FIRMS minimum interval"
         }
       }
     },
     "error": {
       "invalid_settings": "Enter valid settings within the displayed limits.",
-      "invalid_anchor": "Location is missing, unavailable or invalid. Select a valid zone or enter coordinates."
+      "invalid_anchor": "Location is missing, unavailable or invalid. Select a valid zone or enter coordinates.",
+      "invalid_map_key": "NASA FIRMS rejected that MAP_KEY. Check the key from your FIRMS account."
     },
     "abort": {
       "single_instance_allowed": "Only one Aviadilo integration is supported.",
@@ -69,6 +83,18 @@
           "longitude": "Longitude"
         }
       },
+      "fire": {
+        "title": "Fire hotspots (NASA FIRMS)",
+        "description": "A free NASA FIRMS MAP_KEY is required. Detections are heat sources, not confirmed wildfires.",
+        "data": {
+          "firms_map_key": "NASA FIRMS MAP_KEY",
+          "fire_radius": "Fire radius (in selected units)",
+          "fire_radius_unit": "Fire radius units",
+          "fire_interval_s": "Requested fire interval",
+          "fire_sensor_window_h": "Sensor detection window",
+          "fire_sensor_min_confidence": "Sensor minimum confidence"
+        }
+      },
       "advanced": {
         "title": "Conservative provider pacing",
         "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits.",
@@ -79,13 +105,15 @@
           "noaa_requests_per_minute": "Shared NOAA requests per minute",
           "dwd_requests_per_minute": "DWD requests per minute",
           "osm_min_interval_s": "OpenStreetMap minimum interval",
-          "photo_min_interval_s": "External photo minimum interval"
+          "photo_min_interval_s": "External photo minimum interval",
+          "nasa_firms_min_interval_s": "NASA FIRMS minimum interval"
         }
       },
       "init": {
         "title": "Aviadilo options",
         "menu_options": {
           "user": "Shared collection settings",
+          "fire": "Fire hotspots (NASA FIRMS)",
           "clear_cache": "Clear cached data"
         }
       },
@@ -99,13 +127,27 @@
     },
     "error": {
       "invalid_settings": "Enter valid settings within the displayed limits.",
-      "invalid_anchor": "Location is missing, unavailable or invalid. Select a valid zone or enter coordinates."
+      "invalid_anchor": "Location is missing, unavailable or invalid. Select a valid zone or enter coordinates.",
+      "invalid_map_key": "NASA FIRMS rejected that MAP_KEY. Check the key from your FIRMS account."
     },
     "abort": {
       "cache_cleared": "The cache has been cleared.",
       "cache_clear_cancelled": "Cache clearing was cancelled.",
       "integration_not_loaded": "Load the integration before clearing its cache.",
       "cache_clear_failed": "The cache could not be fully cleared. Try again."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "fire_hotspots": {
+        "name": "Fire hotspots"
+      },
+      "nearest_fire_hotspot": {
+        "name": "Nearest fire hotspot"
+      },
+      "newest_fire_detection": {
+        "name": "Newest fire detection"
+      }
     }
   }
 }

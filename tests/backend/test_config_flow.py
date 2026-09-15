@@ -30,6 +30,51 @@ def basic(**changes: Any) -> dict[str, Any]:
     }
 
 
+def fire(**changes: Any) -> dict[str, Any]:
+    return {
+        "firms_map_key": "",
+        "fire_radius": 250,
+        "fire_radius_unit": "km",
+        "fire_interval_s": 900,
+        "fire_sensor_window_h": 24,
+        "fire_sensor_min_confidence": "nominal",
+        **changes,
+    }
+
+
+class StatusResponse:
+    """Minimal aiohttp-shaped MAP_KEY status reply for the options flow."""
+
+    def __init__(self, body: bytes = b"{}", status: int = 200) -> None:
+        self.status = status
+        self.body = body
+        self.content = self
+
+    async def iter_chunked(self, size: int) -> Any:
+        for offset in range(0, len(self.body), size):
+            yield self.body[offset : offset + size]
+
+    async def __aenter__(self) -> StatusResponse:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        return None
+
+
+def status_session(response: Any) -> Any:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    class Session:
+        def get(self, url: str, **kwargs: Any) -> Any:
+            calls.append((url, kwargs))
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+    session = Session()
+    return session, calls
+
+
 @pytest.mark.parametrize("anchor", ["home", "zone", "custom"])
 async def test_real_config_manager_all_anchor_branches(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, anchor: str
@@ -49,6 +94,10 @@ async def test_real_config_manager_all_anchor_branches(
             {"entity_id": "zone.test"} if anchor == "zone" else {"latitude": 0, "longitude": 0}
         )
         result = await hass.config_entries.flow.async_configure(result["flow_id"], values)
+    assert result["step_id"] == "fire"
+    assert result["data_schema"] is not None
+    assert result["data_schema"]({}) == fire()
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], fire())
     assert result["step_id"] == "advanced"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], deepcopy(DEFAULTS["provider_pacing"])
@@ -148,6 +197,7 @@ async def test_options_preserve_future_fields_units_and_reload(
             background_collection=True,
         ),
     )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], fire())
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], deepcopy(DEFAULTS["provider_pacing"])
     )
@@ -162,6 +212,109 @@ async def test_options_preserve_future_fields_units_and_reload(
     )
     assert reopened["data_schema"] is not None
     assert reopened["data_schema"]({})["aircraft_radius"] == pytest.approx(10)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fire_radius": 501},
+        {"fire_radius": 300, "fire_radius_unit": "nmi"},
+        {"fire_radius": 0},
+        {"fire_interval_s": 299},
+        {"fire_interval_s": 86401},
+        {"fire_sensor_window_h": 0},
+        {"fire_sensor_window_h": 49},
+        {"fire_sensor_min_confidence": "medium"},
+        {"fire_radius_unit": "furlong"},
+        {"firms_map_key": " padded "},
+    ],
+)
+async def test_invalid_fire_inputs(hass: HomeAssistant, changes: dict[str, Any]) -> None:
+    flow = AviadiloConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": "user"}
+    await flow.async_step_user(basic())
+    result = await flow.async_step_fire(fire(**changes))
+    assert result["errors"] == {"base": "invalid_settings"}
+
+
+@pytest.mark.parametrize(
+    "response,accepted",
+    [
+        (StatusResponse(b'{"transaction_limit": 5000, "current_transactions": 3}'), True),
+        (StatusResponse(b"Invalid MAP_KEY."), False),
+        (StatusResponse(b"{}", 403), False),
+        (StatusResponse(b'["not an object"]'), False),
+        (TimeoutError(), True),
+        (OSError("unreachable"), True),
+    ],
+)
+async def test_map_key_is_verified_once_on_save(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    response: Any,
+    accepted: bool,
+) -> None:
+    from custom_components.aviadilo import config_flow as module
+
+    session, calls = status_session(response)
+    monkeypatch.setattr(module, "async_get_clientsession", lambda hass: session)
+    flow = AviadiloConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": "user"}
+    await flow.async_step_user(basic())
+    result = await flow.async_step_fire(fire(firms_map_key="SECRETKEY123"))
+    assert len(calls) == 1
+    assert "SECRETKEY123" not in calls[0][0]
+    assert calls[0][1]["params"] == {"MAP_KEY": "SECRETKEY123"}
+    assert "SECRETKEY123" not in caplog.text
+    if accepted:
+        assert result["step_id"] == "advanced"
+        assert flow.form.value["firms_map_key"] == "SECRETKEY123"
+    else:
+        assert result["errors"] == {"base": "invalid_map_key"}
+
+
+async def test_empty_map_key_never_calls_firms(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.aviadilo import config_flow as module
+
+    session, calls = status_session(StatusResponse())
+    monkeypatch.setattr(module, "async_get_clientsession", lambda hass: session)
+    flow = AviadiloConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": "user"}
+    await flow.async_step_user(basic())
+    result = await flow.async_step_fire(fire(fire_radius=100, fire_radius_unit="mi"))
+    assert not calls and result["step_id"] == "advanced"
+    assert flow.form.value["fire_radius_m"] == pytest.approx(160934.4)
+
+
+async def test_options_menu_offers_the_fire_step(
+    hass: HomeAssistant, entry: ConfigEntry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hass.config_entries, "async_reload", AsyncMock(return_value=True))
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["menu_options"] == ["user", "fire", "clear_cache"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "fire"}
+    )
+    assert result["step_id"] == "fire"
+    assert result["data_schema"] is not None
+    assert result["data_schema"]({}) == fire()
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], fire(fire_sensor_min_confidence="high", fire_sensor_window_h=6)
+    )
+    assert result["step_id"] == "advanced"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], deepcopy(DEFAULTS["provider_pacing"])
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["fire_sensor_min_confidence"] == "high"
+    assert entry.options["fire_sensor_window_h"] == 6
+    assert entry.options["fire_radius_m"] == 250000
 
 
 @pytest.mark.parametrize("confirm", [False, True])
