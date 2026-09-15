@@ -1124,7 +1124,7 @@ export class AviadiloMap extends LitElement {
           ...(missingKey
             ? {
                 recovery:
-                  'Get a free NASA FIRMS MAP_KEY and paste it into the Aviadilo integration options in Settings \u2192 Devices & services.',
+                  'Get a free NASA FIRMS MAP_KEY and paste it into the Aviadilo integration options in Settings → Devices & services.',
               }
             : {}),
         }),
