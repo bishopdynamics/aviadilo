@@ -158,7 +158,7 @@ it('creates one canvas circle per filtered record in the fire pane', () => {
   const layer = new FireLayer(map, controller);
   expect(raw.createPane).toHaveBeenCalledWith('fire');
   expect(pane.style.zIndex).toBe('400');
-  expect(fake.renderers[0].options).toEqual({ pane: 'fire', padding: 0.5 });
+  expect(fake.renderers[0].options).toEqual({ pane: 'fire', padding: 0.1 });
   expect(attribution.addAttribution).toHaveBeenCalledTimes(1);
   expect(String(attribution.addAttribution.mock.calls[0][0])).toContain(
     'NASA FIRMS',

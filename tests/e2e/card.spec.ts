@@ -2035,6 +2035,56 @@ async function enableFire(page: Page) {
     .toBe(3);
 }
 
+test('the fire canvas stays clipped inside the map so the toolbar and list remain usable', async ({
+  page,
+}) => {
+  await runtime(page);
+  const card = page.locator('aviadilo-map');
+  await page.evaluate(() => {
+    const current = document.querySelector<
+      HTMLElement & { config: { map?: Record<string, unknown> } }
+    >('aviadilo-map')!.config;
+    window.aviadiloTest.config(0, {
+      map: { ...current.map, auto_height: true },
+    });
+  });
+  await enableFire(page);
+  const geometry = await page.evaluate(() => {
+    const root = document.querySelector('aviadilo-map')!.shadowRoot!;
+    const map = root.querySelector<HTMLElement>('.map')!;
+    const canvas = root.querySelector<HTMLElement>(
+      '.leaflet-fire-pane canvas',
+    )!;
+    const button = root.querySelector<HTMLElement>('nav button')!;
+    const rect = button.getBoundingClientRect();
+    const hit = root.elementFromPoint(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+    );
+    return {
+      mapPosition: getComputedStyle(map).position,
+      mapOverflow: getComputedStyle(map).overflow,
+      canvasTallerThanMap:
+        canvas.getBoundingClientRect().height > map.clientHeight,
+      hit: hit?.tagName,
+    };
+  });
+  // The renderer paints beyond the map on purpose; the positioned, clipped
+  // container is what keeps that overdraw from covering the layer buttons.
+  expect(geometry).toEqual({
+    mapPosition: 'relative',
+    mapOverflow: 'hidden',
+    canvasTallerThanMap: true,
+    hit: 'BUTTON',
+  });
+  await card.getByRole('button', { name: 'Fire', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(0).fire?.count ?? 0),
+    )
+    .toBe(0);
+});
+
 test('fire detections render with credits and popups without ever moving the shared map', async ({
   page,
 }) => {

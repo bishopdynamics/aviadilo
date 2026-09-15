@@ -102,7 +102,9 @@ export class FireLayer implements MapLayer<FireView> {
     this.map = map;
     const pane = map.getPane('fire') ?? map.createPane('fire');
     pane.style.zIndex = String(LAYER_PANES.fire);
-    this.renderer = L.canvas({ pane: 'fire', padding: 0.5 });
+    // Leaflet's default padding: the canvas stays close to the map size, which
+    // keeps kiosk memory low, and the positioned .map container clips it.
+    this.renderer = L.canvas({ pane: 'fire', padding: 0.1 });
     this.group.addTo(map);
     if (!this.attributionAdded) {
       map.attributionControl?.addAttribution(FIRE_ATTRIBUTION);

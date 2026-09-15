@@ -113,6 +113,13 @@ export const mapStyles = [
       outline-offset: 2px;
     }
     .map {
+      /* Leaflet sets position: relative inline, but the height binding rewrites
+         this element's style attribute on every render and drops it. Without a
+         positioned container overflow: hidden cannot clip the absolutely
+         positioned panes, so oversized renderers (the fire canvas) would paint
+         over the toolbar and list. */
+      position: relative;
+      overflow: hidden;
       width: 100%;
       background: var(--secondary-background-color, #172939);
       isolation: isolate;
