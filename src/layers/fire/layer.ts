@@ -142,10 +142,14 @@ export class FireLayer implements MapLayer<FireView> {
             renderer: this.renderer,
           },
         ).addTo(this.group);
+        // Leaflet measures the pre-line block too narrow inside the card's
+        // shadow root; a floor keeps the detection lines from wrapping per word.
         marker.bindPopup(popup, {
           autoPan: false,
           closeOnClick: false,
           autoClose: false,
+          minWidth: 240,
+          maxWidth: 320,
         });
         state = { marker, popup, details };
         this.markers.set(record.id, state);

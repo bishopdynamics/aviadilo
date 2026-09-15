@@ -222,6 +222,8 @@ it('builds a popup with the caveat and the FIRMS acknowledgement link', () => {
     autoPan: false,
     closeOnClick: false,
     autoClose: false,
+    minWidth: 240,
+    maxWidth: 320,
   });
   expect(popup.text).toContain('18 min ago');
   expect(popup.text).toContain('Satellite: NOAA-20');
