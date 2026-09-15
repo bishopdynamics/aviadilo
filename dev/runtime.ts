@@ -23,6 +23,7 @@ import type {
 import type { Info, SnapshotEvent } from '../src/data/types';
 import type { Map as LeafletMap } from 'leaflet';
 import type { AircraftController } from '../src/layers/aircraft/model';
+import type { FireController } from '../src/layers/fire/model';
 import type { RadarController } from '../src/layers/radar/controller';
 import type { WindController } from '../src/layers/wind/model';
 import type { WindLayer } from '../src/layers/wind/layer';
@@ -48,6 +49,8 @@ let tileDelay = 0;
 let tileError = false;
 let stopped = false;
 let area = { latitude: 34.1, longitude: -117.72, radius_m: 50000 };
+let fireKey = true;
+let fireTruncated = false;
 let snapshot = previewEvents();
 const calls: WireMessage[] = [];
 const tiles: string[] = [];
@@ -62,6 +65,7 @@ function info(): Info {
       aircraft: ['adsb_fi', 'adsb_lol'],
       radar: ['rainviewer', 'noaa_mrms', 'noaa_ksox'],
       wind: ['dwd_icon_global'],
+      fire: fireKey ? ['nasa_firms'] : [],
     },
     policies: {
       adsb_fi_min_interval_s: 2,
@@ -79,22 +83,32 @@ function info(): Info {
 function emit(id: number, subscription: Subscription) {
   const m = subscription.message;
   if (m.type === 'aviadilo/subscribe_assets') return;
-  const events = previewEvents(m.radar_provider as 'rainviewer');
+  const events = previewEvents(
+    m.radar_provider as 'rainviewer',
+    Date.now(),
+    fireTruncated,
+  );
   const status = events.find((event) => event.kind === 'status')!;
   const aircraft = snapshot.find((event) => event.kind === 'aircraft')!;
   const flags = m.layers as Record<string, boolean>;
   for (const event of [
     status,
     aircraft,
-    ...events.filter((e) => ['radar-manifest', 'wind-grid'].includes(e.kind)),
+    ...events.filter((e) =>
+      ['radar-manifest', 'wind-grid', 'fire-hotspots'].includes(e.kind),
+    ),
   ]) {
     const layer =
       event.kind === 'radar-manifest'
         ? 'radar'
         : event.kind === 'wind-grid'
           ? 'wind'
-          : event.kind;
+          : event.kind === 'fire-hotspots'
+            ? 'fire'
+            : event.kind;
     if (event.kind !== 'status' && !flags[layer]) continue;
+    // Without a MAP_KEY the integration publishes no fire product at all.
+    if (event.kind === 'fire-hotspots' && !fireKey) continue;
     subscription.callback({
       ...event,
       subscription_id: id,
@@ -347,6 +361,7 @@ type Inspection = {
   };
   map?: LeafletMap;
   aircraft?: AircraftController;
+  fire?: FireController;
   radar?: RadarController;
   wind?: WindController;
   windLayer?: WindLayer;
@@ -406,6 +421,14 @@ const api = {
   attach(index: number) {
     document.querySelector('main')!.append(cards[index]);
   },
+  /** Container pixel for a coordinate, so tests can click a canvas hotspot. */
+  point(index: number, latitude: number, longitude: number) {
+    const value = inspect(index).map?.latLngToContainerPoint([
+      latitude,
+      longitude,
+    ]);
+    return value ? { x: value.x, y: value.y } : null;
+  },
   move(index: number, latitude: number, longitude: number, zoom = 9) {
     const x = inspect(index);
     x.viewport?.interact();
@@ -447,6 +470,29 @@ const api = {
       });
     }
   },
+  /** Report one layer state without pretending every source failed at once. */
+  fireStatus(
+    state: Extract<
+      SnapshotEvent,
+      { kind: 'status' }
+    >['statuses'][number]['state'],
+    message: string | null = null,
+  ) {
+    for (const [id, subscription] of subscriptions) {
+      const event = previewEvents().at(-1) as Extract<
+        SnapshotEvent,
+        { kind: 'status' }
+      >;
+      subscription.callback({
+        ...event,
+        subscription_id: id,
+        revision: subscription.message.revision,
+        statuses: event.statuses.map((status) =>
+          status.layer === 'fire' ? { ...status, state, message } : status,
+        ),
+      });
+    }
+  },
   connectionEvent,
   unavailable(value: boolean) {
     unavailable = value;
@@ -456,6 +502,13 @@ const api = {
   },
   area(latitude: number, longitude: number) {
     area = { ...area, latitude, longitude };
+  },
+  /** Model an integration without a MAP_KEY, and an over-cap FIRMS response. */
+  fireKey(value: boolean) {
+    fireKey = value;
+  },
+  fireTruncated(value: boolean) {
+    fireTruncated = value;
   },
   tiles(delay: number, error = false) {
     tileDelay = delay;
@@ -500,6 +553,7 @@ const api = {
         : null,
       wind: c.wind?.view().grid !== null,
       windDiagnostics: c.windLayer?.diagnostics(),
+      fire: c.fire?.view().freshness,
     };
   },
   stopFeed() {

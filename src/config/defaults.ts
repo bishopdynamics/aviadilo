@@ -18,6 +18,7 @@ export function normalizeConfig(input: unknown): CardConfig {
     'layers',
     'radar',
     'wind',
+    'fire',
     'people',
     'aircraft',
     'freshness',

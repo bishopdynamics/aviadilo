@@ -2006,5 +2006,106 @@
       ],
       "truncated": false
     }
+  },
+  {
+    "name": "card v2 fire panel",
+    "schema": "card-config",
+    "valid": true,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "layers": {
+        "fire": true
+      },
+      "fire": {
+        "min_confidence": "high",
+        "window_h": 6,
+        "size_by_frp": false
+      }
+    }
+  },
+  {
+    "name": "card v2 fire defaults absent",
+    "schema": "card-config",
+    "valid": true,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "layers": {
+        "aircraft": true
+      }
+    }
+  },
+  {
+    "name": "card v2 fire invalid confidence",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "fire": {
+        "min_confidence": "medium"
+      }
+    }
+  },
+  {
+    "name": "card v2 fire window too short",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "fire": {
+        "window_h": 5
+      }
+    }
+  },
+  {
+    "name": "card v2 fire window too long",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "fire": {
+        "window_h": 49
+      }
+    }
+  },
+  {
+    "name": "card v2 fire window fractional",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "fire": {
+        "window_h": 12.5
+      }
+    }
+  },
+  {
+    "name": "card v2 fire invalid layer flag",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "layers": {
+        "fire": "yes"
+      }
+    }
+  },
+  {
+    "name": "card v2 fire invalid size by frp",
+    "schema": "card-config",
+    "valid": false,
+    "value": {
+      "schema_version": 2,
+      "type": "custom:aviadilo-map",
+      "fire": {
+        "size_by_frp": 1
+      }
+    }
   }
 ]

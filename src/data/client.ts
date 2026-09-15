@@ -308,7 +308,8 @@ export class AviadiloClient {
       }
       if (
         (event.kind === 'aircraft' && !this.selection.layers.aircraft) ||
-        (event.kind === 'wind-grid' && !this.selection.layers.wind)
+        (event.kind === 'wind-grid' && !this.selection.layers.wind) ||
+        (event.kind === 'fire-hotspots' && !this.selection.layers.fire)
       )
         return;
       this.callbacks.event?.(event);

@@ -16,6 +16,12 @@ export interface InspectionSnapshot {
     reducedMotion: boolean;
     mode: string;
   };
+  fire: {
+    enabled: boolean;
+    fetchedAt: string | null;
+    count: number;
+    truncated: boolean;
+  };
 }
 export type InspectionResult =
   | { state: 'matched'; snapshot: InspectionSnapshot }

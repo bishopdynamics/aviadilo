@@ -282,3 +282,58 @@ it('still rejects duplicate people rows in the extended v2 configuration', () =>
     }),
   ).toThrow('Duplicate trackers');
 });
+
+it('adds fire defaults to old saved configurations without enabling the layer', () => {
+  const v1 = {
+    ...base,
+    layers: { aircraft: true, radar: false, wind: false, people: true },
+  };
+  const frozen = structuredClone(v1);
+  const migrated = normalizeConfig(v1);
+  expect(v1).toEqual(frozen);
+  expect(migrated.layers!.fire).toBe(false);
+  expect(migrated.fire).toEqual({
+    min_confidence: 'nominal',
+    window_h: 24,
+    size_by_frp: true,
+  });
+  // A v2 configuration saved before fire existed behaves identically.
+  const v2 = normalizeConfig({ ...base, schema_version: 2 });
+  expect(v2.layers!.fire).toBe(false);
+  expect(v2.fire).toEqual(migrated.fire);
+  expect(normalizeConfig(JSON.parse(JSON.stringify(v2)))).toEqual(v2);
+});
+
+it('keeps saved fire settings and unknown fire keys through a round trip', () => {
+  const saved = normalizeConfig({
+    ...base,
+    schema_version: 2,
+    layers: { fire: true },
+    fire: { min_confidence: 'high', window_h: 6, future_glow: 'amber' },
+  });
+  expect(saved.layers!.fire).toBe(true);
+  expect(saved.fire).toEqual({
+    min_confidence: 'high',
+    window_h: 6,
+    size_by_frp: true,
+    future_glow: 'amber',
+  });
+  expect(normalizeConfig(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+});
+
+it('rejects fire settings outside the supported window and confidence set', () => {
+  for (const fire of [
+    { min_confidence: 'medium' },
+    { min_confidence: null },
+    { window_h: 5 },
+    { window_h: 49 },
+    { window_h: 12.5 },
+    { size_by_frp: 'yes' },
+  ])
+    expect(() =>
+      normalizeConfig({ ...base, schema_version: 2, fire }),
+    ).toThrow();
+  expect(() =>
+    normalizeConfig({ ...base, schema_version: 2, layers: { fire: 'on' } }),
+  ).toThrow();
+});

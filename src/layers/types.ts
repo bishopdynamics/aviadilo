@@ -7,11 +7,12 @@ export interface MapLayer<T> {
   fitPoints(): Point[];
   dispose(): void;
 }
-export type LayerName = 'aircraft' | 'radar' | 'wind' | 'people';
+export type LayerName = 'aircraft' | 'radar' | 'wind' | 'fire' | 'people';
 export const LAYER_PANES = {
   radar: 250,
   wind: 300,
   context: 350,
+  fire: 400,
   aircraft: 450,
   people: 500,
 } as const;

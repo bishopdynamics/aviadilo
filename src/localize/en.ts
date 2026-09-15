@@ -35,7 +35,16 @@ const labels: Record<string, string> = {
   schema_version: 'Schema version',
   type: 'Card type',
   types: 'Aircraft types',
+  fire: 'Fire',
+  min_confidence: 'Minimum confidence',
+  window_h: 'Hours to show',
+  size_by_frp: 'Size by fire power',
 };
+const panels: Record<string, string> = { fire: 'Fire hotspots' };
+/** Editor section titles may be longer than the toolbar or checkbox label. */
+export function panelLabel(key: string): string {
+  return panels[key] ?? label(key);
+}
 export function label(key: string): string {
   return (
     labels[key] ??

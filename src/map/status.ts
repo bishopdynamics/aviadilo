@@ -6,6 +6,7 @@ export type DataLayer =
   | 'Aircraft'
   | 'Radar'
   | 'Wind'
+  | 'Fire'
   | 'People';
 export type DataState =
   | 'current'
@@ -26,7 +27,7 @@ export interface LayerHealth {
   validTime?: string | null;
 }
 export type DataIssue = Omit<LayerHealth, 'request'>;
-/** Bounded by six content layers. Initial requests and ongoing loads get grace;
+/** Bounded by seven content layers. Initial requests and ongoing loads get grace;
  * disabled requests are removed, while real failures after success surface now. */
 export class StatusTracker {
   private requested = new Map<

@@ -54,11 +54,14 @@ Aviadilo uses TypeScript, Lit, Vite and Leaflet for the card, with a Python inte
 | [src/aviadilo-map.ts](../src/aviadilo-map.ts) | Card composition and lifecycle |
 | [src/editor](../src/editor/) | Graphical card configuration |
 | [src/map](../src/map/) | Viewport, basemap, sizing and household presentation |
-| [src/layers](../src/layers/) | Aircraft, radar, wind and people layers |
+| [src/layers](../src/layers/) | Aircraft, radar, wind, people and fire layers |
+| [src/layers/fire](../src/layers/fire/) | NASA FIRMS hotspot filtering and the canvas circle-marker layer |
 | [src/data](../src/data/) | HA transport, shared assets and status |
 | [contracts](../contracts/) | Versioned schemas and shared fixtures |
 | [tests](../tests/) | Frontend, backend and browser checks |
 | [dev/ha](../dev/ha/) | Isolated native HA tooling and synthetic provider fixtures |
+
+Fire hotspots come from the `nasa_firms` provider, which polls the FIRMS Area API for VIIRS detections around the shared anchor using a MAP_KEY stored in the integration options. The key never reaches a browser, a cache key, a snapshot, `info()` or diagnostics; the card only learns whether one is configured from `capabilities.fire`. The integration also exposes three sensors from the same snapshot — hotspot count, nearest hotspot distance and newest detection time — which keep polling without any card open. On the card, `FireController` filters the published records by minimum confidence and trailing window using each record's `age_s` as of the event's `fetched_at`, so nothing is re-aged locally between polls, and `FireLayer` draws one canvas circle per detection in the `fire` pane, coloured by age band. Fire demand is area-keyed like aircraft: panning or zooming never re-sends the selection, and `fitPoints()` is always empty so a fire can never drag the shared map.
 
 Keep saved cards, dashboard editing, card editors and picker previews on the same real production data path. Synthetic feeds belong in development/test harnesses. Display offsets must not alter authoritative positions, radius filtering or fit bounds. Only the central viewport controller may fit or recenter the map.
 

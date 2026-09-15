@@ -2,6 +2,8 @@
 
 The [README setup instructions](../README.md#set-up-aviadilo) are the complete starting point for a new installation. Follow them through saving your first map card, then use this checklist to share feedback.
 
+Fire hotspots are optional and need a free NASA FIRMS key; the [fire hotspots setup step](../README.md#4-turn-on-fire-hotspots-optional) covers the key, the card settings and what a detection does and does not mean.
+
 For advanced settings and troubleshooting, see the [user guide](user-guide.md).
 
 ## Useful first feedback

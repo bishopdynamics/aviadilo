@@ -59,9 +59,35 @@ export function previewHass(tokyo = false): HomeAssistant {
 }
 
 /** Fixtures live in the bundle so HA's raw picker needs no network or HA state. */
+export const FIRE_FIXTURES: {
+  ageS: number;
+  satellite: 'N20' | 'N21';
+  confidence: 'low' | 'nominal' | 'high';
+  tier: 'nrt' | 'rt' | 'urt';
+  frp: number | null;
+}[] = [
+  { ageS: 600, satellite: 'N20', confidence: 'high', tier: 'urt', frp: 42.5 },
+  {
+    ageS: 7200,
+    satellite: 'N20',
+    confidence: 'nominal',
+    tier: 'nrt',
+    frp: 250,
+  },
+  { ageS: 39600, satellite: 'N21', confidence: 'high', tier: 'rt', frp: 0 },
+  { ageS: 72000, satellite: 'N20', confidence: 'low', tier: 'nrt', frp: null },
+  {
+    ageS: 108000,
+    satellite: 'N21',
+    confidence: 'nominal',
+    tier: 'nrt',
+    frp: 3.2,
+  },
+];
 export function previewEvents(
   radarProvider: 'rainviewer' | 'noaa_mrms' | 'noaa_ksox' = 'rainviewer',
   now = Date.now(),
+  truncated = false,
 ): import('../src/data/types').SnapshotEvent[] {
   const envelope = {
     schema_version: 1 as const,
@@ -134,6 +160,32 @@ export function previewEvents(
     },
     {
       ...envelope,
+      kind: 'fire-hotspots',
+      provider: 'nasa_firms',
+      fetched_at: time,
+      window_start: new Date(now - 172800000).toISOString(),
+      sources: ['VIIRS_NOAA20_NRT', 'VIIRS_NOAA21_NRT'],
+      truncated,
+      records: FIRE_FIXTURES.map((record, index) => ({
+        id: `nasa_firms:synthetic${index}`,
+        // West of every synthetic aircraft so a click can only hit a hotspot.
+        latitude: 34.3 - index * 0.09,
+        longitude: -118.15 - index * 0.05,
+        acquired: new Date(now - record.ageS * 1000).toISOString(),
+        age_s: record.ageS,
+        satellite: record.satellite,
+        confidence: record.confidence,
+        tier: record.tier,
+        frp_mw: record.frp,
+        bright_ti4_k: 320 + index * 7,
+        bright_ti5_k: index === 3 ? null : 295 + index * 2,
+        scan_km: 0.39,
+        track_km: index === 3 ? null : 0.36,
+        daynight: index % 2 === 0 ? 'D' : 'N',
+      })),
+    },
+    {
+      ...envelope,
       kind: 'status',
       statuses: [
         {
@@ -159,6 +211,14 @@ export function previewEvents(
           last_success: time,
           effective_interval_s: 3600,
           message: 'Synthetic wind',
+        },
+        {
+          layer: 'fire',
+          provider: 'nasa_firms',
+          state: 'current',
+          last_success: time,
+          effective_interval_s: 900,
+          message: 'Synthetic fire',
         },
       ],
     },

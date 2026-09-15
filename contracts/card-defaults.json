@@ -26,7 +26,8 @@
     "aircraft": true,
     "radar": false,
     "wind": false,
-    "people": true
+    "people": true,
+    "fire": false
   },
   "radar": {
     "provider": "rainviewer",
@@ -46,6 +47,11 @@
     "speed_unit": "km/h",
     "mode": "arrows",
     "color": "#ecf8ff"
+  },
+  "fire": {
+    "min_confidence": "nominal",
+    "window_h": 24,
+    "size_by_frp": true
   },
   "people": {
     "trackers": [],

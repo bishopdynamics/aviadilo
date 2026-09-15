@@ -29,6 +29,12 @@ const snapshot: InspectionSnapshot = {
     reducedMotion: true,
     validTime: '2026-09-08T01:00:00Z',
   },
+  fire: {
+    enabled: true,
+    fetchedAt: '2026-09-08T01:05:00Z',
+    count: 3,
+    truncated: false,
+  },
 };
 const node = (
   parentNode: InspectionNode | null = null,
