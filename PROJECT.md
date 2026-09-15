@@ -6,6 +6,8 @@ This file is **project-owned**: template migrations never touch it. It holds eve
 
 ## Project-specific rules
 
+- Fire hotspots (2026-09-14): the user requires a free NASA FIRMS MAP_KEY (no keyless mode), HA sensor entities in v1, NOAA-20/NOAA-21 sources only, 250 km / 24 h defaults, no MODIS; fire perimeters are undecided and deferred. The user's MAP_KEY is stored only in the ignored root `tmp/`; never write it into docs, memories, briefs, logs or commits, and keep FIRMS 403 handling distinguishing quota from a bad key. See docs/spec/FEATURE_SPEC_fire_hotspots.md.
+
 - README audience (2026-09-09): the GitHub project page must let a new end-user complete HACS installation, HA integration setup and their first card directly from the README. Keep developer/toolchain/release-engineering details in linked developer docs; README is the canonical setup path.
 
 - Release acceptance (2026-09-09): the user confirmed the combined0.2.1-dev.3 build and authorized normal0.2.1, accepting tile recovery, one-hour retention and singleton/connector refinements. Broader tester feedback follows this release; keep first-install instructions clear and preserve the prerelease feedback workflow for future changes.
