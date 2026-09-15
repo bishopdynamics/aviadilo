@@ -16,21 +16,24 @@ from aiohttp import ClientSession
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from yarl import URL
 
 from .assets import AssetFailure, AssetGeneration, AssetPayload, AssetRequest, authorize_photo
 from .cache import Cache
 from .config_flow import resolve_anchor, settings
-from .const import HEARTBEAT_SECONDS, LEASE_SECONDS
-from .models import AircraftResult, Viewport
+from .const import FIRE_KEY_MESSAGE, FIRE_SIGNAL, FIRE_SOURCES, HEARTBEAT_SECONDS, LEASE_SECONDS
+from .models import AircraftResult, FireResult, Viewport
 from .providers.asset_http import InvalidAsset
 from .providers.dwd_icon import DwdIconProvider, Region, region_for
+from .providers.nasa_firms import NasaFirmsProvider
 from .providers.osm import OsmProvider
 from .providers.photos import PhotoProvider
 from .scheduler import ProviderBlocked, ProviderError, QueueFull, Scheduler
 
-# The 16 replay slots also hold aircraft and all three radar source manifests.
+# The 20 replay slots also hold aircraft, fire and all three radar manifests.
 MAX_WIND_REGIONS = 12
+MAX_SNAPSHOTS = 20
 ASSET_TIMEOUT_SECONDS = 110
 
 
@@ -41,6 +44,7 @@ class Demand:
     aircraft: bool = False
     radar: str | None = None
     wind: bool = False
+    fire: bool = False
 
     def products(self) -> set[str]:
         products = set()
@@ -52,6 +56,8 @@ class Demand:
             products.add(self.radar)
         if self.wind:
             products.add("wind")
+        if self.fire:
+            products.add("fire")
         return products
 
 
@@ -70,6 +76,9 @@ class Producer:
     interval: float
     fetch: Callable[[], Awaitable[Any]]
     consume: Callable[[Any], None]
+    # False when the adapter itself enters the provider lane, once per upstream
+    # request, because one poll fans out to several bounded requests.
+    paced: bool = True
 
 
 @dataclass(frozen=True)
@@ -136,6 +145,8 @@ class AviadiloService:
         self.product_states: dict[str, str] = {}
         self.radar_due: dict[str, float] = {}
         self.wind_adapter: DwdIconProvider | None = None
+        self.fire_adapter: NasaFirmsProvider | None = None
+        self.fire_snapshot: dict[str, Any] | None = None
         self.wind_tasks: dict[str, asyncio.Task[None]] = {}
         self.wind_states: dict[str, tuple[str, float | None]] = {}
         self.entry_id: str | None = None
@@ -183,7 +194,7 @@ class AviadiloService:
         """Publish normalized data to still-current captured audiences.
 
         Adapters capture before awaiting, then supply kind/provider/data without
-        an envelope. Snapshot replay is bounded to 8 MiB and 16 viewport keys.
+        an envelope. Snapshot replay is bounded to 8 MiB and 20 viewport keys.
         """
         from .websocket import validate_event
 
@@ -195,6 +206,7 @@ class AviadiloService:
         expected = {
             "aircraft": ("aircraft", self.config["aircraft_provider"]),
             "wind": ("wind-grid", "dwd_icon_global"),
+            "fire": ("fire-hotspots", "nasa_firms"),
         }.get(context.product, ("radar-manifest", context.product))
         if (sample["kind"], sample.get("provider")) != expected:
             raise ValueError("Publication source/product mismatch")
@@ -204,7 +216,10 @@ class AviadiloService:
             for key, viewer in context.audiences
             if self.viewers.get(key) is viewer and key in self.leases
         ]
-        background = self.config["background_collection"] and context.product == "aircraft"
+        background = (self.config["background_collection"] and context.product == "aircraft") or (
+            # Sensors keep the fire product collected whenever a key is saved.
+            context.product == "fire" and bool(self.config["firms_map_key"])
+        )
         try:
             same_area = context.area == resolve_anchor(self.hass, self.config["anchor"])
         except ValueError:
@@ -222,7 +237,7 @@ class AviadiloService:
         self.snapshot_areas[key] = context.area
         self.snapshots.move_to_end(key)
         while (
-            len(self.snapshots) > 16
+            len(self.snapshots) > MAX_SNAPSHOTS
             or sum(len(json.dumps(v).encode()) for v in self.snapshots.values()) > 8 * 1024 * 1024
         ):
             expired_key, _ = self.snapshots.popitem(last=False)
@@ -247,6 +262,7 @@ class AviadiloService:
             ("aircraft", "aircraft", self.config["aircraft_provider"]),
             ("radar", viewer.demand.radar, viewer.demand.radar),
             ("wind", "wind", "dwd_icon_global"),
+            ("fire", "fire", "nasa_firms"),
         ):
             if product not in viewer.demand.products():
                 continue
@@ -267,12 +283,14 @@ class AviadiloService:
             ):
                 payload = None
             last_success = (
-                payload.get("fetched_at" if product == "aircraft" else "generated_at")
+                payload.get("fetched_at" if product in ("aircraft", "fire") else "generated_at")
                 if payload
                 else None
             )
             state = "loading" if available else "unavailable"
             message = None if available else "Source adapter is not installed"
+            if layer == "fire" and not self.config["firms_map_key"]:
+                message = FIRE_KEY_MESSAGE
             if available and (product == "aircraft" or layer == "radar"):
                 failure = bucket.state in ("cooldown", "configuration_required")
                 failure = failure or self.product_states.get(product) in (
@@ -349,6 +367,36 @@ class AviadiloService:
                     state = "unavailable"
                     message = "No wind data is available for this model-valid field."
                 interval = min(86400, max(interval or 0, bucket.cooldown - self.clock()))
+            if available and layer == "fire":
+                blocked = (
+                    bucket.blocked or self.product_states.get("fire") == "configuration_required"
+                )
+                partial_sources = payload is not None and set(payload["sources"]) != set(
+                    FIRE_SOURCES
+                )
+                failure = (
+                    blocked
+                    or bucket.state == "cooldown"
+                    or self.product_states.get("fire") == "unavailable"
+                )
+                if last_success:
+                    age = max(0, time.time() - datetime.fromisoformat(last_success).timestamp())
+                    state = (
+                        "stale"
+                        if failure or partial_sources or age > max(1800, (interval or 0) * 2)
+                        else "current"
+                    )
+                elif failure:
+                    state = "unavailable"
+                if blocked:
+                    message = FIRE_KEY_MESSAGE
+                elif failure:
+                    message = "Fire source unavailable; shared collection will retry"
+                elif partial_sources:
+                    message = "Only some FIRMS satellites answered the last poll"
+                interval = min(86400, max(interval or 0, bucket.cooldown - self.clock()))
+                if current_area is None:
+                    state, message = "unavailable", "Collection anchor is unavailable"
             statuses.append(
                 {
                     "layer": layer,
@@ -401,7 +449,7 @@ class AviadiloService:
             1,
             0,
             "",
-            Demand(True, "rainviewer", True),
+            Demand(True, "rainviewer", True, True),
             {"south": -90, "north": 90, "west": -180, "east": 180, "zoom": 0},
             lambda event: None,
             lambda reason: None,
@@ -420,6 +468,7 @@ class AviadiloService:
                     if p in self.producers and p in self.tiles.sources
                 ],
                 "wind": ["dwd_icon_global"] if "wind" in self.producers else [],
+                "fire": ["nasa_firms"] if self.config["firms_map_key"] else [],
             },
             "policies": {
                 key: self.config["provider_pacing"][key]
@@ -446,7 +495,12 @@ class AviadiloService:
             self._register_aircraft()
         self._register_radar()
         self._register_wind()
+        self._register_fire()
         self.monitor = asyncio.create_task(self._monitor())
+
+    def fire_changed(self) -> None:
+        """Wake the sensor entities after every fire publication or state change."""
+        async_dispatcher_send(self.hass, FIRE_SIGNAL)
 
     def _register_aircraft(self) -> None:
         from .providers.adsb_fi import AdsbFiProvider
@@ -483,6 +537,50 @@ class AviadiloService:
             "aircraft",
             Producer(
                 adapter.provider, "shared-area", self.config["aircraft_interval_s"], fetch, consume
+            ),
+        )
+
+    def _register_fire(self) -> None:
+        """An empty MAP_KEY means the feature is off: no adapter and no producer."""
+        if "fire" in self.producers or not self.config["firms_map_key"]:
+            return
+        adapter = NasaFirmsProvider(
+            self.session, self.cache, self.scheduler, self.config["firms_map_key"]
+        )
+        self.fire_adapter = adapter
+
+        async def fetch() -> tuple[Publication, FireResult]:
+            context = self.capture("fire")
+            if context.area is None:
+                raise ValueError("Missing collection anchor")
+            result = await adapter.fetch(
+                {
+                    "latitude": context.area[0],
+                    "longitude": context.area[1],
+                    "radius_m": self.config["fire_radius_m"],
+                }
+            )
+            return context, result
+
+        def consume(value: tuple[Publication, FireResult]) -> None:
+            context, result = value
+            if self.publish(context, {"kind": "fire-hotspots", **result}):
+                self.fire_snapshot = self.snapshots.get(self._snapshot_key("fire", None))
+                captured = {id(viewer) for _, viewer in context.audiences}
+                for key, viewer in list(self.viewers.items()):
+                    if id(viewer) not in captured and viewer.demand.fire:
+                        self.initial(key)
+            self.fire_changed()
+
+        self.register_producer(
+            "fire",
+            Producer(
+                adapter.provider,
+                "shared-fire-area",
+                self.config["fire_interval_s"],
+                fetch,
+                consume,
+                paced=False,
             ),
         )
 
@@ -670,6 +768,10 @@ class AviadiloService:
             # Only aircraft has a saved shared provider/area. Weather remains
             # viewer-selected until there is a saved background-weather policy.
             desired.add("aircraft")
+        if self.config["firms_map_key"]:
+            # Fire sensors must stay current with no kiosk open; the whole poll
+            # costs well under one per cent of the FIRMS allowance.
+            desired.add("fire")
         try:
             resolve_anchor(self.hass, self.config["anchor"])
             self.anchor_state = "current"
@@ -684,10 +786,14 @@ class AviadiloService:
         if self.leases and not self.closed:
             delay = min(lease.expires for lease in self.leases.values()) - now
             self.expiry_timer = self.hass.loop.call_later(delay, self.reconcile)
-        if "aircraft" not in desired:
-            key = self._snapshot_key("aircraft", None)
-            self.snapshots.pop(key, None)
-            self.snapshot_areas.pop(key, None)
+        for product in ("aircraft", "fire"):
+            if product not in desired:
+                key = self._snapshot_key(product, None)
+                self.snapshots.pop(key, None)
+                self.snapshot_areas.pop(key, None)
+        if "fire" not in desired and self.fire_snapshot is not None:
+            self.fire_snapshot = None
+            self.fire_changed()
         if self.wind_adapter is not None:
             self._reconcile_wind("wind" in desired)
             desired.discard("wind")
@@ -709,11 +815,19 @@ class AviadiloService:
         if task.cancelled() and not self.closed:
             self.reconcile()
 
+    def _note_state(self, product: str, state: str) -> None:
+        changed = self.product_states.get(product) != state
+        self.product_states[product] = state
+        if product == "fire" and changed:
+            self.fire_changed()
+
     async def _collect(self, product: str, producer: Producer) -> None:
         async def demanded_fetch() -> Any:
             self.reconcile()
             active = any(product in lease.demand.products() for lease in self.leases.values())
-            background = self.config["background_collection"] and product == "aircraft"
+            background = (self.config["background_collection"] and product == "aircraft") or (
+                product == "fire" and bool(self.config["firms_map_key"])
+            )
             if self.closed or self.anchor_state != "current" or not (active or background):
                 raise asyncio.CancelledError
             return await producer.fetch()
@@ -725,20 +839,22 @@ class AviadiloService:
                 # next normal poll, even when upstream says no-cache.
                 if product in self.radar_due and self.radar_due[product] > self.clock():
                     await self.sleep(self.radar_due[product] - self.clock())
-                result = await self.scheduler.request(
-                    producer.provider, producer.key, demanded_fetch
+                result = (
+                    await self.scheduler.request(producer.provider, producer.key, demanded_fetch)
+                    if producer.paced
+                    else await demanded_fetch()
                 )
                 producer.consume(result)
                 if product in ("rainviewer", "noaa_mrms", "noaa_ksox"):
                     self.radar_due[product] = self.clock() + producer.interval
-                self.product_states[product] = "current"
+                self._note_state(product, "current")
                 self._broadcast_status()
                 await self.sleep(producer.interval)
         except ProviderBlocked:
-            self.product_states[product] = "configuration_required"
+            self._note_state(product, "configuration_required")
         except Exception:
             # No exception details: adapter errors can include private URLs/data.
-            self.product_states[product] = "unavailable"
+            self._note_state(product, "unavailable")
         finally:
             if not self.closed:
                 self._broadcast_status()
@@ -849,6 +965,7 @@ class AviadiloService:
         await self.tiles.close()
         self.snapshots.clear()
         self.snapshot_areas.clear()
+        self.fire_snapshot = None
         if self.expiry_timer:
             self.expiry_timer.cancel()
             self.expiry_timer = None
@@ -866,6 +983,19 @@ class AviadiloService:
         self.wind_states.clear()
         # session is HA-owned and must remain open.
 
+    def _fire_diagnostics(self) -> dict[str, Any]:
+        """Counts and ages only: never coordinates, source names or the MAP_KEY."""
+        adapter = self.fire_adapter
+        counters = adapter.counters if adapter else {}
+        fetched = adapter.fetched_at if adapter else None
+        return {
+            "records": len(self.fire_snapshot["records"]) if self.fire_snapshot else 0,
+            "dropped_rows": counters.get("dropped_rows", 0),
+            "sources_ok": counters.get("sources_ok", 0),
+            "sources_failed": counters.get("sources_failed", 0),
+            "last_fetch_age_s": max(0.0, time.time() - fetched) if fetched else None,
+        }
+
     def diagnostics(self) -> dict[str, Any]:
         return {
             "viewers": len(self.leases),
@@ -873,6 +1003,7 @@ class AviadiloService:
             "anchor_state": self.anchor_state,
             "scheduler": self.scheduler.diagnostics(),
             "cache": self.cache.diagnostics(),
+            "fire": self._fire_diagnostics(),
             "assets": {
                 "generation": self.generation.value,
                 "active": len(self.asset_tasks),

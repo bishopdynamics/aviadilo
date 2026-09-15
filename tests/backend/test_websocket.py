@@ -18,7 +18,7 @@ from homeassistant.components.websocket_api.http import WebSocketAdapter
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry, entity_registry
 
-from custom_components.aviadilo.const import DOMAIN
+from custom_components.aviadilo.const import DOMAIN, FIRE_KEY_MESSAGE
 from custom_components.aviadilo.models import ContractError
 from custom_components.aviadilo.service import AviadiloService
 from custom_components.aviadilo.websocket import register, validate_command, validate_event
@@ -139,7 +139,15 @@ async def test_unload_expiry_and_info(
     await ws.send_json({**fixture("info"), "id": 1, "entry_id": None})
     info = (await ws.receive_json())["result"]
     Draft7Validator(json.loads(Path("contracts/info.schema.json").read_text())).validate(info)
-    assert info["capabilities"] == {"aircraft": ["adsb_fi"], "radar": [], "wind": []}
+    assert info["capabilities"] == {
+        "aircraft": ["adsb_fi"],
+        "radar": [],
+        "wind": [],
+        "fire": [],
+    }
+    fire_status = next(item for item in info["statuses"] if item["layer"] == "fire")
+    assert fire_status["state"] == "unavailable"
+    assert fire_status["message"] == FIRE_KEY_MESSAGE
     await ws.send_json(subscribe(service, 2))
     await ws.receive_json()
     await ws.receive_json()
@@ -217,6 +225,47 @@ async def test_publication_fixtures_revision_scope_replay_and_rejection(
     payload["provider"] = "noaa_ksox"
     with pytest.raises(ValueError, match="mismatch"):
         service.publish(service.capture("rainviewer"), payload)
+    conn.async_handle_close()
+
+
+async def test_fire_selection_round_trips_through_the_real_handler(
+    hass: HomeAssistant, transport: tuple[TestClient[Any, Any], str]
+) -> None:
+    service = hass.data[DOMAIN]
+    service.config["firms_map_key"] = "SECRETKEY123"
+    conn, messages = connection(hass)
+    selected = subscribe(service)
+    selected["layers"] = {"aircraft": False, "radar": False, "wind": False, "fire": True}
+    conn.async_handle(selected)
+    viewer = next(iter(service.viewers.values()))
+    assert viewer.demand.fire and viewer.demand.products() == {"fire"}
+    context = service.capture("fire")
+    payload = {
+        key: value
+        for key, value in fixture("fire-hotspots").items()
+        if key not in ("schema_version", "subscription_id", "revision")
+    }
+    assert service.publish(context, payload)
+    event = messages[-1]["event"]
+    validate_event(event)
+    assert event == {**fixture("fire-hotspots"), "subscription_id": 1, "revision": 0}
+    assert service.info()["capabilities"]["fire"] == ["nasa_firms"]
+    payload["provider"] = "adsb_fi"
+    with pytest.raises(vol.Invalid):
+        service.publish(service.capture("fire"), payload)
+    conn.async_handle_close()
+
+
+async def test_layers_without_fire_are_still_accepted(
+    hass: HomeAssistant, transport: tuple[TestClient[Any, Any], str]
+) -> None:
+    service = hass.data[DOMAIN]
+    conn, messages = connection(hass)
+    command = subscribe(service)
+    assert "fire" not in command["layers"]
+    conn.async_handle(command)
+    assert not next(iter(service.viewers.values())).demand.fire
+    assert validate_command(command)["layers"] == command["layers"]
     conn.async_handle_close()
 
 

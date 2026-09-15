@@ -21,7 +21,8 @@ from .service import AviadiloService, Demand, Viewer
 MAX_ID = 2147483647
 RADAR = ("rainviewer", "noaa_mrms", "noaa_ksox")
 AIRCRAFT = ("adsb_fi", "adsb_lol")
-PROVIDERS = (*AIRCRAFT, *RADAR, "dwd_icon_global")
+FIRE = ("nasa_firms",)
+PROVIDERS = (*AIRCRAFT, *RADAR, "dwd_icon_global", *FIRE)
 
 
 def number(low: float, high: float, *, integer: bool = False, exclusive: bool = False) -> Any:
@@ -74,7 +75,10 @@ VIEWPORT = obj(
         "zoom": number(0, 22),
     }
 )
-LAYERS = obj({"aircraft": bool, "radar": bool, "wind": bool})
+# Cards predating the fire layer keep sending exactly three flags.
+LAYER_FLAGS: dict[Any, Any] = {vol.Required(key): bool for key in ("aircraft", "radar", "wind")}
+LAYER_FLAGS[vol.Optional("fire")] = bool
+LAYERS = vol.Schema(LAYER_FLAGS)
 SELECTION = {
     "entry_id": text(),
     "layers": LAYERS,
@@ -93,7 +97,7 @@ COMMANDS = {
 }
 STATUS = obj(
     {
-        "layer": vol.In(("aircraft", "radar", "wind")),
+        "layer": vol.In(("aircraft", "radar", "wind", "fire")),
         "state": vol.In(("loading", "current", "stale", "unavailable", "outside-coverage")),
         "provider": vol.In(PROVIDERS),
         "last_success": vol.Any(None, utc),
@@ -118,6 +122,26 @@ AIRCRAFT_RECORD = obj(
         "course_deg": vol.Any(None, number(0, 360, exclusive=True)),
         "vertical_rate_mps": vol.Any(None, number(-1000, 1000)),
         "squawk": vol.Any(None, vol.All(str, vol.Match(r"^[0-7]{4}$"))),
+    }
+)
+
+
+HOTSPOT_RECORD = obj(
+    {
+        "id": vol.All(str, vol.Match(r"^nasa_firms:[A-Za-z0-9_-]{1,64}$")),
+        "latitude": number(-90, 90),
+        "longitude": number(-180, 180),
+        "acquired": utc,
+        "age_s": number(0, 172800),
+        "satellite": vol.In(("N20", "N21", "N")),
+        "confidence": vol.In(("low", "nominal", "high")),
+        "tier": vol.In(("nrt", "rt", "urt")),
+        "frp_mw": vol.Any(None, number(0, float("inf"))),
+        "bright_ti4_k": vol.Any(None, number(0, 1000)),
+        "bright_ti5_k": vol.Any(None, number(0, 1000)),
+        "scan_km": vol.Any(None, vol.All(number(0, 10), vol.Range(min=0, min_included=False))),
+        "track_km": vol.Any(None, vol.All(number(0, 10), vol.Range(min=0, min_included=False))),
+        "daynight": vol.In(("D", "N")),
     }
 )
 
@@ -159,7 +183,15 @@ EVENTS = {
         "effective_resolution_deg": number(0.001, 360),
         "attribution": text(),
     },
-    "status": {"statuses": array(STATUS, 3)},
+    "fire-hotspots": {
+        "provider": vol.In(FIRE),
+        "fetched_at": utc,
+        "window_start": utc,
+        "sources": array(text(64, 1), 8),
+        "records": array(HOTSPOT_RECORD, 10000),
+        "truncated": bool,
+    },
+    "status": {"statuses": array(STATUS, 4)},
 }
 
 
@@ -239,6 +271,7 @@ class Subscription:
                     layers["aircraft"],
                     msg["radar_provider"] if layers["radar"] else None,
                     layers["wind"],
+                    layers.get("fire", False),
                 ),
                 msg["viewport"],
                 lambda event: self.connection.send_event(self.id, event),
@@ -264,7 +297,7 @@ def handle(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any
                     "schema_version": 1,
                     "entry_id": None,
                     "area": None,
-                    "capabilities": {"aircraft": [], "radar": [], "wind": []},
+                    "capabilities": {"aircraft": [], "radar": [], "wind": [], "fire": []},
                     "policies": dict(DEFAULTS["provider_pacing"]),
                     "statuses": [],
                     "heartbeat_s": 20,
