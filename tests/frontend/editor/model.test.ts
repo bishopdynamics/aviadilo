@@ -7,6 +7,7 @@ import {
   peopleSuggestions,
 } from '../../../src/editor/ha-controls';
 import { normalizeConfig } from '../../../src/config/defaults';
+import { label, panelLabel } from '../../../src/localize/en';
 const config = normalizeConfig({
   schema_version: 1,
   type: 'custom:aviadilo-map',
@@ -164,4 +165,42 @@ it('round-trips graphical grouping and people-only fit while retaining future fi
     editConfig(fitted, ['people', 'group_overlapping'], false).people!
       .group_overlapping,
   ).toBe(false);
+});
+
+it('edits every fire setting graphically and keeps invalid drafts out of the saved config', () => {
+  const saved = normalizeConfig({ ...config, fire: { future_fire: 'retain' } });
+  expect(saved.layers!.fire).toBe(false);
+  const enabled = editConfig(saved, ['layers', 'fire'], true);
+  expect(enabled.layers!.fire).toBe(true);
+  const confident = editConfig(enabled, ['fire', 'min_confidence'], 'high');
+  const windowed = editConfig(confident, ['fire', 'window_h'], 6);
+  const flat = editConfig(windowed, ['fire', 'size_by_frp'], false);
+  expect(flat.fire).toEqual({
+    min_confidence: 'high',
+    window_h: 6,
+    size_by_frp: false,
+    future_fire: 'retain',
+  });
+  // Other panels and the saved layer flags are untouched by a fire edit.
+  expect(flat.layers).toEqual({ ...saved.layers, fire: true });
+  expect(flat.wind).toEqual(saved.wind);
+  for (const [path, value] of [
+    [['fire', 'window_h'], 5],
+    [['fire', 'window_h'], 49],
+    [['fire', 'window_h'], NaN],
+    [['fire', 'min_confidence'], 'medium'],
+    [['fire', 'size_by_frp'], 'yes'],
+    [['layers', 'fire'], 'on'],
+  ] as const)
+    expect(() => editConfig(flat, [...path], value)).toThrow();
+});
+
+it('labels the fire panel, its fields and the layer toggle for the toolbar', () => {
+  expect(panelLabel('fire')).toBe('Fire hotspots');
+  expect(label('fire')).toBe('Fire');
+  expect(label('min_confidence')).toBe('Minimum confidence');
+  expect(label('window_h')).toBe('Hours to show');
+  expect(label('size_by_frp')).toBe('Size by fire power');
+  // Panels without a longer title keep the plain label.
+  expect(panelLabel('wind')).toBe(label('wind'));
 });

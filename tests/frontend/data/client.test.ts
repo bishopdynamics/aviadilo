@@ -546,3 +546,39 @@ it('preserves a same-key replacement started synchronously by an abort listener'
   await secondRejected;
   expect(ha.fetch.mock.calls[1][1].aborted).toBe(true);
 });
+
+it('forwards fire hotspots only while the fire layer is part of the selection', async () => {
+  const off = new FakeHa();
+  const ignored = vi.fn();
+  client(off, selection(), ignored);
+  await flush();
+  off.ready();
+  await flush();
+  ignored.mockClear();
+  off.event(fixture('fire-hotspots'));
+  expect(ignored).not.toHaveBeenCalled();
+
+  const on = new FakeHa();
+  const events = vi.fn();
+  const fireSelection = fixture('subscribe-fire');
+  client(
+    on,
+    {
+      entry_id: 'entry',
+      layers: fireSelection.layers,
+      viewport: fireSelection.viewport,
+      radar_provider: 'rainviewer',
+    } as Selection,
+    events,
+  );
+  await flush();
+  on.ready();
+  await flush();
+  events.mockClear();
+  on.event(fixture('fire-hotspots'));
+  expect(events).toHaveBeenCalledTimes(1);
+  expect(events.mock.calls[0][0]).toMatchObject({
+    kind: 'fire-hotspots',
+    provider: 'nasa_firms',
+  });
+});
