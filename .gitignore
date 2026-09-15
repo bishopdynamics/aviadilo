@@ -56,3 +56,6 @@ playwright-report/
 
 # Local diagnostic downloads and temporary user files
 /tmp/
+
+# Claude Code Agent-tool worktrees (project-owned rule)
+.claude/worktrees/
