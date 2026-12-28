@@ -225,7 +225,8 @@ async def test_reload_keeps_asset_generation_lanes_and_router_registration(
     first = entry.runtime_data
     gateway = hass.data["aviadilo_asset_gateway"]
     assert isinstance(gateway, AssetGateway) and gateway.resolve() is first
-    first.scheduler.buckets["osm_standard"].next_start = 200
+    first.scheduler.buckets["osm_standard"].tokens = 0
+    first.scheduler.buckets["osm_standard"].updated = first.scheduler.clock()
     first.scheduler.buckets["photos"].cooldown = 400
     await first.clear_cache()
     generation = first.generation.value
@@ -236,7 +237,7 @@ async def test_reload_keeps_asset_generation_lanes_and_router_registration(
     second = entry.runtime_data
     assert gateway.resolve() is second and second is not first
     assert second.generation.value == generation
-    assert second.scheduler.buckets["osm_standard"].next_start == 200
+    assert second.scheduler.buckets["osm_standard"].tokens < 1
     assert second.scheduler.buckets["photos"].cooldown == 400
     assert not second.tasks and second.photos.session is None
     assert len(second.info()["policies"]) == 5
@@ -285,4 +286,33 @@ async def test_whole_asset_deadline_stops_queue_and_preserves_consumed_history(
     assert error.value.code == "upstream_error"
     assert not service.scheduler.jobs and not service.cache.inflight and not service.asset_tasks
     assert service.scheduler.buckets["osm_standard"].cooldown == consumed
+    await service.close()
+
+
+@pytest.mark.parametrize("action", ["clear_cache", "close"])
+async def test_service_stops_background_refresh(hass: HomeAssistant, action: str) -> None:
+    from typing import cast
+
+    from aiohttp import ClientSession
+
+    from custom_components.aviadilo.assets import AssetRequest
+    from tests.backend.providers.test_osm import Response, Session
+
+    service = AviadiloService(hass, deepcopy(DEFAULTS))
+    await service.start()
+    response = Response({"Cache-Control": "max-age=100"})
+    response.gate = asyncio.Event()
+    service.osm.session = cast(
+        ClientSession,
+        Session(Response({"Cache-Control": "max-age=0, stale-while-revalidate=100"}), response),
+    )
+    request = AssetRequest("basemap", service.generation.value, z=0, x=0, y=0)
+    await service.osm.fetch(request, None)
+    stale = await service.lookup(request)
+    assert stale is not None and stale.stale
+    await response.started.wait()
+    await getattr(service, action)()
+    assert response.closed and not service.osm.refreshes
+    assert not service.scheduler.jobs and not service.cache.inflight
+    assert await service.cache.get(service.osm.key(request), stale=True) is None
     await service.close()

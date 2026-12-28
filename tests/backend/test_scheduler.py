@@ -222,7 +222,7 @@ async def test_explicit_reload_recovers_permanent_error_without_resetting_slot()
     await replacement.close()
 
 
-@pytest.mark.parametrize("provider,interval", [("osm_standard", 1), ("photos", 2)])
+@pytest.mark.parametrize("provider,interval", [("photos", 2)])
 async def test_asset_lanes_serialize_and_backoff_survives_reload(
     provider: str, interval: int
 ) -> None:
@@ -324,3 +324,205 @@ async def test_unblocked_requests_still_fail_per_resource() -> None:
     assert not queue.buckets["osm_standard"].blocked
     assert queue.buckets["osm_standard"].state == "unavailable"
     await queue.close()
+
+
+@pytest.mark.parametrize("interval,capacity", [(1, 200), (3, 66), (3600, 1)])
+async def test_osm_allowance_refills_and_reload_preserves_consumption(
+    interval: int, capacity: int
+) -> None:
+    clock = Clock()
+    pacing = {**DEFAULTS["provider_pacing"], "osm_min_interval_s": interval}
+    scheduler = Scheduler(pacing, clock=clock, sleep=clock.sleep)
+
+    async def fetch() -> float:
+        return clock()
+
+    for i in range(capacity):
+        assert await scheduler.request("osm_standard", str(i), fetch) == 0
+    assert await scheduler.request("osm_standard", "refill", fetch) == interval
+    await scheduler.close()
+    # A changed configuration preserves spent tokens, even as debt when shrinking.
+    replacement = Scheduler(
+        {**pacing, "osm_min_interval_s": interval * 2},
+        clock=clock,
+        sleep=clock.sleep,
+        history=scheduler.buckets,
+    )
+    bucket = replacement.buckets["osm_standard"]
+    assert bucket.capacity == max(1, 200 // (interval * 2))
+    assert bucket.capacity - bucket.tokens == capacity
+    expected = clock() + (1 - bucket.tokens) * bucket.interval
+    assert await replacement.request("osm_standard", "new", fetch) == expected
+    await replacement.close()
+
+
+async def test_osm_six_in_flight_and_closing_history_is_detached() -> None:
+    clock = Clock()
+    scheduler = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep)
+    gate = asyncio.Event()
+    started = 0
+
+    async def fetch() -> None:
+        nonlocal started
+        started += 1
+        await gate.wait()
+
+    tasks = [
+        asyncio.create_task(scheduler.request("osm_standard", str(i), fetch)) for i in range(10)
+    ]
+    while started < 6:
+        await asyncio.sleep(0)
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert started == 6
+    replacement = Scheduler(DEFAULTS["provider_pacing"], clock=clock, history=scheduler.buckets)
+    assert replacement.buckets["osm_standard"].tokens == 194
+    await scheduler.close()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    assert replacement.buckets["osm_standard"].in_flight == 0
+    assert replacement.buckets["osm_standard"].tokens == 194
+    await replacement.close()
+
+
+@pytest.mark.parametrize("error", [ProviderError(503), TimeoutError(), OSError()])
+async def test_osm_three_failures_pause_and_success_resets(error: Exception) -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+
+    async def fail() -> None:
+        raise error
+
+    async def success() -> float:
+        return clock()
+
+    for i in range(3):
+        with pytest.raises(type(error)):
+            await scheduler.request("osm_standard", str(i), fail, retry=False)
+        assert clock() == 0
+        assert scheduler.buckets["osm_standard"].cooldown == (30 if i == 2 else 0)
+    assert await scheduler.request("osm_standard", "success", success) == 30
+    assert scheduler.buckets["osm_standard"].failures == 0
+    await scheduler.close()
+
+
+async def test_osm_in_flight_outage_counts_once_and_429_extends_pause() -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+    gate = asyncio.Event()
+    started = 0
+
+    async def fail() -> None:
+        nonlocal started
+        started += 1
+        await gate.wait()
+        raise ProviderError(503)
+
+    tasks = [
+        asyncio.create_task(scheduler.request("osm_standard", str(i), fail, retry=False))
+        for i in range(6)
+    ]
+    while started < 6:
+        await asyncio.sleep(0)
+    gate.set()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    bucket = scheduler.buckets["osm_standard"]
+    assert bucket.failures == 3 and bucket.cooldown == 30
+
+    async def throttled() -> None:
+        raise ProviderError(429, "120")
+
+    with pytest.raises(ProviderError):
+        await scheduler.request("osm_standard", "429", throttled, retry=False)
+    assert clock() == 30 and bucket.cooldown == 150
+    await scheduler.close()
+
+
+@pytest.mark.parametrize("interval", [1, 3])
+async def test_osm_refresh_priority_spacing_and_viewer_does_not_wait(interval: int) -> None:
+    clock = Clock()
+    scheduler = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep)
+    scheduler.buckets["osm_standard"].interval = interval
+    viewer_gate, refresh_gate = asyncio.Event(), asyncio.Event()
+    starts: list[tuple[str, float]] = []
+
+    async def viewer() -> None:
+        starts.append(("viewer", clock()))
+        await viewer_gate.wait()
+
+    async def refresh() -> None:
+        starts.append(("refresh", clock()))
+        await refresh_gate.wait()
+
+    first = asyncio.create_task(scheduler.request("osm_standard", "v1", viewer))
+    while not starts:
+        await asyncio.sleep(0)
+    backgrounds = [
+        asyncio.create_task(scheduler.request("osm_standard", f"r{i}", refresh, background=True))
+        for i in range(2)
+    ]
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert starts == [("viewer", 0)]
+    viewer_gate.set()
+    await first
+    while len(starts) < 2:
+        await asyncio.sleep(0)
+    await scheduler.request("osm_standard", "v2", viewer)
+    assert starts == [("viewer", 0), ("refresh", 0), ("viewer", 0)]
+    refresh_gate.set()
+    await asyncio.gather(*backgrounds)
+    assert starts[-1] == ("refresh", interval)
+    assert scheduler.buckets["osm_standard"].tokens == 197
+    await scheduler.close()
+
+
+async def test_osm_single_429_pauses_immediately_and_survives_reload() -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+
+    async def throttled() -> None:
+        raise ProviderError(429, "120")
+
+    with pytest.raises(ProviderError):
+        await scheduler.request("osm_standard", "429", throttled, retry=False)
+    assert clock() == 0
+    assert scheduler.buckets["osm_standard"].cooldown == 120
+    await scheduler.close()
+    replacement = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, history=scheduler.buckets
+    )
+    assert replacement.buckets["osm_standard"].failures == 1
+    assert replacement.buckets["osm_standard"].tokens == 199
+
+    async def success() -> float:
+        return clock()
+
+    assert await replacement.request("osm_standard", "tile", success) == 120
+    await replacement.close()
+
+
+async def test_waiting_viewer_overtakes_refresh_before_first_task_turn() -> None:
+    clock = Clock()
+    scheduler = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep)
+    order = []
+
+    async def refresh() -> None:
+        order.append("refresh")
+
+    async def viewer() -> None:
+        order.append("viewer")
+
+    background = asyncio.create_task(
+        scheduler.request("osm_standard", "refresh", refresh, background=True)
+    )
+    foreground = asyncio.create_task(scheduler.request("osm_standard", "viewer", viewer))
+    await asyncio.gather(background, foreground)
+    assert order == ["viewer", "refresh"]
+    assert scheduler.buckets["osm_standard"].viewers == 0
+    await scheduler.close()

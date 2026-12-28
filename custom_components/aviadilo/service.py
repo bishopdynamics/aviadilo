@@ -926,6 +926,7 @@ class AviadiloService:
 
     async def _stop_assets(self) -> None:
         self.asset_epoch += 1
+        await self.osm.clear()
         tasks = list(self.asset_tasks)
         for task in tasks:
             task.cancel()
@@ -957,6 +958,7 @@ class AviadiloService:
             return
         self.closed = True
         await self._stop_assets()
+        await self.osm.close()
         await self.photos.close()
         for viewer in list(self.viewers.values()):
             viewer.end("aviadilo:closed")

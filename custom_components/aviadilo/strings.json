@@ -44,7 +44,7 @@
           "rainviewer_requests_per_minute": "RainViewer requests per minute",
           "noaa_requests_per_minute": "Shared NOAA requests per minute",
           "dwd_requests_per_minute": "DWD requests per minute",
-          "osm_min_interval_s": "OpenStreetMap minimum interval",
+          "osm_min_interval_s": "OpenStreetMap allowance refill interval (seconds)",
           "photo_min_interval_s": "External photo minimum interval",
           "nasa_firms_min_interval_s": "NASA FIRMS minimum interval"
         }
@@ -104,7 +104,7 @@
           "rainviewer_requests_per_minute": "RainViewer requests per minute",
           "noaa_requests_per_minute": "Shared NOAA requests per minute",
           "dwd_requests_per_minute": "DWD requests per minute",
-          "osm_min_interval_s": "OpenStreetMap minimum interval",
+          "osm_min_interval_s": "OpenStreetMap allowance refill interval (seconds)",
           "photo_min_interval_s": "External photo minimum interval",
           "nasa_firms_min_interval_s": "NASA FIRMS minimum interval"
         }

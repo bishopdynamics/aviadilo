@@ -39,6 +39,16 @@ class Bucket:
     failures: int = 0
     blocked: bool = False
     state: str = "idle"
+    concurrency: int = 1
+    capacity: int = 0
+    tokens: float = 0
+    updated: float = 0
+    failure_tolerance: int = 1
+    in_flight: int = 0
+    viewers: int = 0
+    refreshing: bool = False
+    refresh_after: float = 0
+    changed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 @dataclass
@@ -48,7 +58,7 @@ class Job:
 
 
 class Scheduler:
-    """One serial lane per provider, with MRMS and KSOX sharing NOAA's lane.
+    """Paced provider lanes, with optional bursts and shared NOAA scheduling.
 
     Cancellation never resets a consumed slot or cooldown. Coalescing keys must
     identify the complete request (including validators); adapters supply them.
@@ -79,16 +89,32 @@ class Scheduler:
         for name, ceiling in (("rainviewer", 50), ("noaa", 30), ("dwd", 10)):
             limit = max(1, min(ceiling, pacing[f"{name}_requests_per_minute"]))
             self.buckets[name] = Bucket(60 / limit, limit)
+        osm = self.buckets["osm_standard"]
+        osm.concurrency = 6
+        osm.capacity = max(1, int(200 // osm.interval))
+        osm.tokens = osm.capacity
+        osm.updated = self.clock()
+        osm.failure_tolerance = 3
         if history:
             for name, previous in history.items():
                 current = self.buckets[name]
-                previous.interval, previous.limit = current.interval, current.limit
-                # An explicit reload is the recovery action for corrected
-                # configuration; consumed slots/cooldowns remain in force.
-                if previous.blocked:
-                    previous.blocked = False
-                    previous.state = "idle"
-                self.buckets[name] = previous
+                # Copy history, never live locks/counters owned by a closing service.
+                current.starts = previous.starts.copy()
+                current.next_start = previous.next_start
+                current.cooldown = previous.cooldown
+                current.failures = previous.failures
+                current.refresh_after = previous.refresh_after
+                current.state = (
+                    "idle" if previous.blocked or previous.state == "requesting" else previous.state
+                )
+                if current.capacity:
+                    available = min(
+                        previous.capacity,
+                        previous.tokens
+                        + max(0, self.clock() - previous.updated) / previous.interval,
+                    )
+                    consumed = previous.capacity - available
+                    current.tokens = current.capacity - consumed
         self.jobs: dict[tuple[str, str], Job] = {}
         self.closed = False
 
@@ -106,6 +132,7 @@ class Scheduler:
         *,
         retry: bool = True,
         block: bool | None = None,
+        background: bool = False,
     ) -> T:
         """`retry` loops after a transient failure; `block` disables the lane on
         a permanent rejection. Adapters that fan one poll out over several
@@ -124,10 +151,23 @@ class Scheduler:
                 raise QueueFull("Provider work queue is full")
             job = Job(
                 asyncio.create_task(
-                    self._run(bucket, producer, retry, retry if block is None else block)
+                    self._dispatch(
+                        bucket, producer, retry, retry if block is None else block, background
+                    )
                 )
             )
             self.jobs[identity] = job
+            if bucket.capacity and not background:
+                # Register before the task gets its first turn, so an already
+                # queued refresh cannot overtake this viewer.
+                bucket.viewers += 1
+                bucket.changed.set()
+
+                def viewer_done(task: asyncio.Task[Any]) -> None:
+                    bucket.viewers -= 1
+                    bucket.changed.set()
+
+                job.task.add_done_callback(viewer_done)
         job.waiters += 1
         try:
             result: T = await asyncio.shield(job.task)
@@ -157,6 +197,102 @@ class Scheduler:
             except (ValueError, TypeError, OverflowError):
                 pass
         return 0
+
+    async def _dispatch[T](
+        self,
+        bucket: Bucket,
+        producer: Callable[[], Awaitable[T]],
+        retry: bool,
+        block: bool,
+        background: bool,
+    ) -> T:
+        if not bucket.capacity:
+            return await self._run(bucket, producer, retry, block)
+        return await self._burst(bucket, producer, retry, block, background)
+
+    async def _burst[T](
+        self,
+        bucket: Bucket,
+        producer: Callable[[], Awaitable[T]],
+        retry: bool,
+        block: bool,
+        background: bool,
+    ) -> T:
+        while True:
+            if bucket.blocked:
+                raise ProviderBlocked("Correct provider configuration and reload the integration")
+            now = self.clock()
+            bucket.tokens = min(
+                bucket.capacity, bucket.tokens + max(0, now - bucket.updated) / bucket.interval
+            )
+            bucket.updated = now
+            ready = max(bucket.cooldown, now + max(0, 1 - bucket.tokens) * bucket.interval)
+            if background:
+                ready = max(ready, bucket.refresh_after)
+            bucket.changed.clear()
+            if bucket.in_flight >= bucket.concurrency or (
+                background and (bucket.viewers or bucket.refreshing)
+            ):
+                await bucket.changed.wait()
+                continue
+            if ready > now:
+                # Wake promptly when foreground demand changes while a refresh waits.
+                sleeper = asyncio.ensure_future(self.sleep(ready - now))
+                changed = asyncio.create_task(bucket.changed.wait())
+                try:
+                    await asyncio.wait((sleeper, changed), return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    sleeper.cancel()
+                    changed.cancel()
+                    await asyncio.gather(sleeper, changed, return_exceptions=True)
+                continue
+            bucket.tokens -= 1
+            bucket.in_flight += 1
+            if background:
+                bucket.refreshing = True
+                bucket.refresh_after = now + bucket.interval
+            bucket.state = "requesting"
+            try:
+                async with asyncio.timeout(self.request_timeout):
+                    result = await producer()
+            except (ProviderError, TimeoutError, OSError) as error:
+                if isinstance(error, ProviderError) and error.status != 429 and error.status < 500:
+                    bucket.state = "unavailable"
+                    if block:
+                        bucket.blocked = True
+                        bucket.state = "configuration_required"
+                        raise ProviderBlocked("Provider rejected the request") from error
+                    raise
+                # Failures completing during an existing pause belong to the same
+                # outage: honour longer Retry-After without stepping backoff again.
+                retry_after = (
+                    self._retry_seconds(error.retry_after)
+                    if isinstance(error, ProviderError)
+                    else 0
+                )
+                if bucket.cooldown <= self.clock():
+                    bucket.failures += 1
+                    if bucket.failures >= bucket.failure_tolerance or (
+                        isinstance(error, ProviderError) and error.status == 429
+                    ):
+                        exponent = max(0, bucket.failures - bucket.failure_tolerance)
+                        delay = min(900, 30 * 2 ** min(exponent, 5))
+                        bucket.cooldown = self.clock() + min(900, delay * (1 + 0.2 * self.jitter()))
+                bucket.cooldown = max(bucket.cooldown, self.clock() + retry_after)
+                bucket.state = "cooldown" if bucket.cooldown > self.clock() else "unavailable"
+                if not retry:
+                    raise
+            else:
+                bucket.failures = 0
+                bucket.state = "cooldown" if bucket.cooldown > self.clock() else "current"
+                return result
+            finally:
+                bucket.in_flight -= 1
+                if background:
+                    bucket.refreshing = False
+                if bucket.state == "requesting":
+                    bucket.state = "cooldown" if bucket.cooldown > self.clock() else "idle"
+                bucket.changed.set()
 
     async def _run[T](
         self, bucket: Bucket, producer: Callable[[], Awaitable[T]], retry: bool, block: bool
