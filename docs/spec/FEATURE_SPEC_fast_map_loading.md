@@ -1,6 +1,6 @@
 # SPEC: Fast map loading
 
-- **Status:** in-progress — approved by the user on 2026-12-28, including up to 6 parallel OSM downloads and the 200-tile burst cap.
+- **Status:** in-progress — implemented and published as [v0.3.1-dev.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.1-dev.1); awaiting the user's kiosk feedback. Approved 2026-12-28, including up to 6 parallel OSM downloads and the 200-tile burst cap.
 - **Parent:** [ROOT_SPEC.md](ROOT_SPEC.md). Supersedes the "at least 1 second between upstream starts, one in flight" decision in [FEATURE_SPEC_kiosk_refinement.md](FEATURE_SPEC_kiosk_refinement.md) and the unchanged-pacing decision in [FEATURE_SPEC_tile_streaming.md](FEATURE_SPEC_tile_streaming.md).
 - **Baseline:** normal 0.3.0.
 
@@ -69,3 +69,4 @@ None. The user approved the request policy on 2026-12-28.
 
 - 2026-12-28 — created from the user's report, measurements and a fresh read of the OSM tile policy.
 - 2026-12-28 — approved by the user, explicitly including 6 parallel downloads and the 200-tile burst cap.
+- 2026-12-28 — implemented and accepted locally. Isolated HA, 40-tile 1920×1080 view, 100 ms fake latency: new view 38.7 s → 0.82 s; expired saved view 0.056 s (0.3.0 took 7.7 s for 9 tiles). `assets.py` and its tests were added to the slice so background refreshes keep the dashboard Referer. The refresh queue holds 64 tiles.
