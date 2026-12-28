@@ -12,7 +12,7 @@ from custom_components.aviadilo.assets import AssetRequest
 from custom_components.aviadilo.cache import Cache
 from custom_components.aviadilo.const import DEFAULTS
 from custom_components.aviadilo.providers.asset_http import InvalidAsset
-from custom_components.aviadilo.providers.osm import OsmProvider
+from custom_components.aviadilo.providers.osm import MAX_REFRESHES, OsmProvider
 from custom_components.aviadilo.scheduler import ProviderError, Scheduler
 from tests.backend.providers.test_asset_http import image_bytes
 
@@ -355,7 +355,9 @@ def test_refresh_policy_boundary_and_forbidden_directives(extra: str, now: int) 
     assert refresh_allowed(entry, now) is (not extra and now < 200)
 
 
-async def test_refresh_queue_bounded_and_failures_retrieved(setup: tuple[Cache, Scheduler]) -> None:
+async def test_refresh_queue_bounded_and_failures_retrieved(
+    setup: tuple[Cache, Scheduler], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from dataclasses import replace
 
     from custom_components.aviadilo.cache import Entry
@@ -366,8 +368,8 @@ async def test_refresh_queue_bounded_and_failures_retrieved(setup: tuple[Cache, 
     # Block the lane so the queue cannot drain while filling it.
     bucket = scheduler.buckets["osm_standard"]
     bucket.viewers = 1
-    for x in range(40):
-        request = replace(REQUEST, z=6, x=x)
+    for x in range(MAX_REFRESHES + 8):
+        request = replace(REQUEST, z=7, x=x)
         await cache.put(
             Entry(
                 osm.key(request),
@@ -382,12 +384,38 @@ async def test_refresh_queue_bounded_and_failures_retrieved(setup: tuple[Cache, 
         )
         stale = await osm.lookup(request)
         assert stale is not None and stale.stale
-    assert len(osm.refreshes) == 32 and not session.calls
+    assert len(osm.refreshes) == MAX_REFRESHES == 64 and not session.calls
+    async with asyncio.timeout(1):
+        while len(scheduler.jobs) < MAX_REFRESHES:
+            await asyncio.sleep(0)
+    gate = asyncio.Event()
+
+    async def upstream(
+        request: AssetRequest, key: str, stale: Entry | None, referer: str | None
+    ) -> Entry:
+        await gate.wait()
+        return Entry(key, "osm_standard", "standard", 100, 200, "image/png", image_bytes())
+
+    # All 32 gateway-admitted cold fetches fit beside the full refresh queue.
+    with monkeypatch.context() as patch:
+        patch.setattr(osm, "upstream", upstream)
+        viewers = [
+            asyncio.create_task(osm.fetch(replace(REQUEST, z=7, x=x), None)) for x in range(80, 112)
+        ]
+        async with asyncio.timeout(1):
+            while len(scheduler.jobs) < MAX_REFRESHES + 32:
+                await asyncio.sleep(0)
+        assert len(cache.inflight) == len(scheduler.jobs) == 96
+        assert scheduler.max_pending == 128
+        assert bucket.in_flight == 6
+        gate.set()
+        await asyncio.gather(*viewers)
+    assert len(cache.inflight) == len(scheduler.jobs) == MAX_REFRESHES
     await osm.clear()
     assert not osm.refreshes and not scheduler.jobs
     bucket.viewers = 0
     assert (await osm.lookup(REQUEST)) is None
-    request = replace(REQUEST, z=6, x=0)
+    request = replace(REQUEST, z=7, x=0)
     await osm.lookup(request)
     await asyncio.gather(*osm.refreshes.values())
     assert osm.counters["refresh_failed"] == 1 and bucket.failures == 1

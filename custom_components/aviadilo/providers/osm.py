@@ -22,6 +22,9 @@ from .asset_http import (
     stale_allowed,
 )
 
+# Leaves room for all 32 gateway cold fetches within the shared 128-slot queues.
+MAX_REFRESHES = 64
+
 
 class OsmProvider:
     def __init__(
@@ -54,9 +57,11 @@ class OsmProvider:
             raise InvalidAsset("Invalid tile request")
         return f"basemap-v1/osm_standard/standard/{request.z}/{request.x}/{request.y}/256"
 
-    async def lookup(self, request: AssetRequest) -> AssetPayload | None:
+    async def lookup(
+        self, request: AssetRequest, referer: str | None = None
+    ) -> AssetPayload | None:
         """Return saved tiles immediately when origin policy permits refresh."""
-        return await self._lookup(request, None)
+        return await self._lookup(request, referer)
 
     async def _lookup(self, request: AssetRequest, referer: str | None) -> AssetPayload | None:
         epoch = self.epoch
@@ -69,7 +74,7 @@ class OsmProvider:
             return self.payload(cached)
         if refresh_allowed(cached, self.clock()):
             self.counters["stale"] += 1
-            if key not in self.refreshes and len(self.refreshes) < 32:
+            if key not in self.refreshes and len(self.refreshes) < MAX_REFRESHES:
                 task = asyncio.create_task(self._refresh(request, referer))
                 self.refreshes[key] = task
                 task.add_done_callback(lambda done: self._refreshed(key, done))

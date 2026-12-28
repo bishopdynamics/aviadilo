@@ -247,8 +247,10 @@ class AssetService(Protocol):
     closed: bool
     generation: AssetGeneration
 
-    async def lookup(self, request: AssetRequest) -> AssetPayload | None:
-        """Fresh public basemap only; never fetch or revalidate."""
+    async def lookup(
+        self, request: AssetRequest, referer: str | None = None
+    ) -> AssetPayload | None:
+        """Saved public basemap; may refresh stale tiles when origin policy permits."""
         ...
 
     async def fetch(self, request: AssetRequest, user: User, referer: str | None) -> AssetPayload:
@@ -262,7 +264,9 @@ class UnavailableAssetService:
     closed: bool = False
     generation: AssetGeneration = field(default_factory=AssetGeneration)
 
-    async def lookup(self, request: AssetRequest) -> AssetPayload | None:
+    async def lookup(
+        self, request: AssetRequest, referer: str | None = None
+    ) -> AssetPayload | None:
         return None
 
     async def fetch(self, request: AssetRequest, user: User, referer: str | None) -> AssetPayload:
@@ -487,7 +491,7 @@ class AssetGateway:
                     if asset.kind == "basemap":
                         async with self.probes.slot(user.id):
                             guard()
-                            payload = await service.lookup(asset)
+                            payload = await service.lookup(asset, origin)
                             guard()
                             if payload is not None:
                                 response = await off_loop(
@@ -498,7 +502,7 @@ class AssetGateway:
                     async with self.cold.slot(user.id):
                         guard()
                         if asset.kind == "basemap":
-                            payload = await service.lookup(asset)
+                            payload = await service.lookup(asset, origin)
                             guard()
                         if payload is None:
                             payload = await service.fetch(
