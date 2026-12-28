@@ -4,15 +4,17 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-- [in-progress] **Fire hotspots layer and sensors (NASA FIRMS)** — [spec](spec/FEATURE_SPEC_fire_hotspots.md) approved 2026-09-14; both slices merged, orchestrator acceptance passed, prereleases [v0.3.0-dev.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.0-dev.1) and [v0.3.0-dev.2](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.0-dev.2) published and verified (public ZIPs byte-identical, HACS beta selection installs them, normal channel stays 0.2.1). dev.1 tester feedback: hotspots visible; layer buttons hidden under the map with Fire on → fixed in dev.2 (map container positioning/clipping). **Awaiting the user's confirmation of dev.2 on the kiosk**; on sign-off promote to normal 0.3.0 with version substitution only. Evidence `/tmp/aviadilo-fire-acceptance`; details in [handoff](handoff/index.md).
+- [awaiting approval] **Fast map loading** — [draft spec](spec/FEATURE_SPEC_fast_map_loading.md), requested 2026-12-28. Show saved tiles immediately and download new ones in short parallel bursts. Needs the user to approve the OSM request policy change.
 
-No other approved implementation tasks remain after the confirmed 0.2.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
+No other approved implementation tasks remain after the confirmed 0.3.0 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 
 ## Awaiting incident evidence
 
 - Intermittent Aircraft unavailable warning: icons are user-confirmed working; no household cause was established. The supplied capture showed a healthy adsb.fi state and no active viewers. Revisit if active-warning diagnostics become available; no runtime fix or warning suppression is claimed. See [investigation](research/intermittent-aircraft-status.md). The separate people-location mismatch is fixed and user-confirmed.
 
 ## Completed
+
+- 2026-12-28 — Fire hotspots layer and sensors ([spec](spec/FEATURE_SPEC_fire_hotspots.md)) confirmed by the user on the kiosk. Normal [0.3.0](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.0) published as Latest/HACS default.
 
 - 2026-09-09 — Normal [0.2.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.2.1) published as Latest/HACS default after explicit sign-off. Actual public ZIP, eight default HACS fresh/update cases and native stable package checks passed. The [quick-start guide](quick-start.md) is ready for additional testers.
 
