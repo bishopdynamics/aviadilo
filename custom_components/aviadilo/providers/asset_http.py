@@ -57,7 +57,7 @@ def directives(control: str) -> dict[str, str | None]:
         key = key.strip()
         if key in ("no-store", "no-cache", "must-revalidate", "private", "proxy-revalidate"):
             result[key] = None
-        elif key in ("max-age", "s-maxage", "stale-if-error"):
+        elif key in ("max-age", "s-maxage", "stale-if-error", "stale-while-revalidate"):
             value = value.strip().strip('"')
             if value.isascii() and value.isdigit() and len(value) <= 12:
                 result[key] = str(min(7776000, int(value))) if key not in result else "0"
@@ -129,6 +129,15 @@ def stale_allowed(entry: Entry, now: float) -> bool:
         not {"no-cache", "no-store", "must-revalidate", "proxy-revalidate"}.intersection(policy)
         and "stale-if-error" in policy
         and now < entry.expires_at + int(policy["stale-if-error"] or 0)
+    )
+
+
+def refresh_allowed(entry: Entry, now: float) -> bool:
+    policy = directives(entry.cache_control)
+    return not {"no-cache", "no-store", "must-revalidate", "proxy-revalidate"}.intersection(
+        policy
+    ) and entry.expires_at <= now < entry.expires_at + int(
+        policy.get("stale-while-revalidate") or 0
     )
 
 

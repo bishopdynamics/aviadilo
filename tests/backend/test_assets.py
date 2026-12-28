@@ -703,7 +703,9 @@ async def test_warm_hits_bypass_saturated_cold_lane_and_queued_misses_recheck() 
     class CachedBackend(Backend):
         cached = False
 
-        async def lookup(self, request: AssetRequest) -> AssetPayload | None:
+        async def lookup(
+            self, request: AssetRequest, referer: str | None = None
+        ) -> AssetPayload | None:
             if self.cached:
                 return AssetPayload(self.payload, 60)
             return None
@@ -759,7 +761,9 @@ async def test_queued_disconnect_and_generation_change_never_start_stale_fetch()
 
 async def test_probe_rechecks_identity_before_returning_cached_bytes() -> None:
     class ChangedBackend(Backend):
-        async def lookup(self, request: AssetRequest) -> AssetPayload | None:
+        async def lookup(
+            self, request: AssetRequest, referer: str | None = None
+        ) -> AssetPayload | None:
             self.generation.counter += 1
             return AssetPayload(self.payload, 60)
 
@@ -768,3 +772,36 @@ async def test_probe_rechecks_identity_before_returning_cached_bytes() -> None:
     result = await gateway.get(request(extra_headers={"If-None-Match": "*"}))
     assert result.status == 409 and not backend.calls
     assert not gateway.probes.active and not gateway.users
+
+
+async def test_gateway_stale_lookup_refresh_preserves_safe_referer(hass: HomeAssistant) -> None:
+    from copy import deepcopy
+
+    from aiohttp import ClientSession
+
+    from custom_components.aviadilo.const import DEFAULTS
+    from custom_components.aviadilo.service import AviadiloService
+    from tests.backend.providers.test_osm import Response, Session
+
+    service = AviadiloService(hass, deepcopy(DEFAULTS))
+    service.entry_id = "synthetic-entry"
+    await service.start()
+    refreshing = Response({"Cache-Control": "max-age=100"})
+    refreshing.gate = asyncio.Event()
+    upstream = Session(
+        Response({"Cache-Control": "max-age=0, stale-while-revalidate=100"}), refreshing
+    )
+    service.osm.session = cast(ClientSession, upstream)
+    gateway = AssetGateway(lambda: service)
+    path = f"/api/aviadilo/basemap/0/0/0?schema_version=1&generation={service.generation.value}"
+    try:
+        assert (await gateway.get(request(path))).status == 200
+        response = await gateway.get(request(path))
+        assert response.status == 200 and response.headers["X-Aviadilo-Cache"] == "stale"
+        await refreshing.started.wait()
+        assert len(upstream.calls) == 2
+        for _, options in upstream.calls:
+            assert options["headers"]["Referer"] == "http://ha.invalid/"
+            assert "User-Agent" in options["headers"]
+    finally:
+        await service.close()

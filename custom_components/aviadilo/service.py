@@ -865,7 +865,9 @@ class AviadiloService:
             self.reconcile()
             self._broadcast_status()
 
-    async def lookup(self, request: AssetRequest) -> AssetPayload | None:
+    async def lookup(
+        self, request: AssetRequest, referer: str | None = None
+    ) -> AssetPayload | None:
         if request.kind != "basemap":
             return None
         if self.closed or self.clearing:
@@ -873,7 +875,7 @@ class AviadiloService:
         if request.generation != self.generation.value:
             raise AssetFailure("stale_generation", self.generation.value)
         epoch = self.asset_epoch
-        result = await self.osm.lookup(request)
+        result = await self.osm.lookup(request, referer)
         if self.closed or self.clearing or epoch != self.asset_epoch:
             raise AssetFailure("unavailable")
         return result
@@ -926,6 +928,7 @@ class AviadiloService:
 
     async def _stop_assets(self) -> None:
         self.asset_epoch += 1
+        await self.osm.clear()
         tasks = list(self.asset_tasks)
         for task in tasks:
             task.cancel()
@@ -957,6 +960,7 @@ class AviadiloService:
             return
         self.closed = True
         await self._stop_assets()
+        await self.osm.close()
         await self.photos.close()
         for viewer in list(self.viewers.values()):
             viewer.end("aviadilo:closed")
