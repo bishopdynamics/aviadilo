@@ -8,6 +8,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -164,7 +165,8 @@ def adapter(
 
 
 async def cache_at(path: Path) -> Cache:
-    cache = Cache(path)
+    # Fixture rows are dated around NOW; a real clock would expire them.
+    cache = Cache(path, clock=lambda: NOW)
     await cache.start()
     return cache
 
@@ -574,7 +576,10 @@ def configured(hass: HomeAssistant, **changes: Any) -> AviadiloService:
 async def test_background_collection_runs_without_viewers(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = Session(Response(csv([ROW])), Response(csv([])))
+    # The service uses the real wall clock here, so the detection must be recent.
+    recent = datetime.now(UTC) - timedelta(hours=1)
+    row = {**ROW, "acq_date": recent.strftime("%Y-%m-%d"), "acq_time": recent.strftime("%H%M")}
+    session = Session(Response(csv([row])), Response(csv([])))
     service = configured(hass)
     monkeypatch.setattr(service.session, "get", session.get)
     monkeypatch.setattr(service, "_register_wind", lambda: None)

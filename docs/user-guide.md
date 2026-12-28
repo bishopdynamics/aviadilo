@@ -1,6 +1,6 @@
 # Using Aviadilo
 
-Aviadilo 0.2.1 combines aircraft, radar, wind, and household locations in one Home Assistant map. It targets Home Assistant 2026.9.1 and Chromium. Shared basemap caching and the same real data serve saved, editor and picker views.
+Aviadilo 0.3.0 combines aircraft, radar, wind, fire hotspots, and household locations in one Home Assistant map. It targets Home Assistant 2026.9.1 and Chromium. Shared basemap caching and the same real data serve saved, editor and picker views.
 
 ## Installation
 
@@ -8,17 +8,17 @@ Follow the complete [README setup instructions](../README.md#set-up-aviadilo) fo
 
 The card picker, card editor and dashboard edit mode use the same data as the saved card. **Done** exits dashboard editing. Missing HA context, integration or source data produces a loading/unavailable state.
 
-## Upgrading to 0.2.1
+## Upgrading to 0.3.0
 
-Use the normal HACS **Update** action from 0.1.0, 0.2.0 or an Aviadilo prerelease. If the new version is missing, use Aviadilo’s three-dot menu → **Update information**. Restart HA and reload dashboard browsers before editing card settings. Existing dashboards load through an in-memory migration; a normal editor save stores version-2 card configuration, which an old cached frontend cannot read. Integration settings and the shared cache are retained.
+Use the normal HACS **Update** action from any earlier release or an Aviadilo prerelease. If the new version is missing, use Aviadilo’s three-dot menu → **Update information**. Restart HA and reload dashboard browsers before editing card settings. Existing dashboards load through an in-memory migration; a normal editor save stores version-2 card configuration, which an old cached frontend cannot read. Integration settings and the shared cache are retained.
 
-The 0.2.1 release has the same functionality as the confirmed 0.2.1-dev.3 prerelease.
+The 0.3.0 release has the same functionality as the confirmed 0.3.0-dev.2 prerelease. It adds the optional [fire hotspots layer and sensors](../README.md#4-turn-on-fire-hotspots-optional), which stay off until you enter a free NASA FIRMS key.
 
 Legacy combined wind markers and particles become **Particles**. Legacy wind settings that drew nothing become **Arrows**, while preserving whether the Wind layer is enabled.
 
 ## Tile loading and cache reuse
 
-Version 0.2.1 includes tile recovery, one-hour basemap reuse and singleton marker priority through the normal HACS update channel.
+Aviadilo includes tile recovery, one-hour basemap reuse and singleton marker priority through the normal HACS update channel.
 
 Visible basemap tiles retry temporary capacity/connection failures with controlled backoff. Cached tiles can load while uncached tiles wait for the provider, including when several kiosks share one HA login. Fresh basemap images can be reused for up to one hour after navigating away, within a bounded memory cache. Tiles must still be fresh according to their HTTP expiry; the one-hour idle window never extends that expiry. Returning checks the current integration/cache identity before reuse; a cache clear invalidates retained images. This navigation cache does not retain household photos or keep map requests running while the card is closed.
 
@@ -81,7 +81,7 @@ The card editor controls that card's view, filters, units, layers and presentati
 
 A blank basemap with **Refusing to allow … to subscribe to event aviadilo/assets_changed** is a permissions bug in releases through v0.2.0-dev.2. Update to v0.2.0-dev.3 or later, restart HA and reload the kiosk page. Keep the kiosk's existing regular/read-only role: MQTT and administrator permissions are not involved. Browser cache/profile clearing alone cannot correct this server-side refusal. The fixed version uses a dedicated authenticated metadata subscription while preserving HA's event and entity access restrictions.
 
-If HACS still offers a commit hash, its metadata may reflect the former prerelease-only repository. On Aviadilo's entry, open the three-dot menu and choose **Update information**, then install the latest normal release (`v0.2.1`). This refresh changes version metadata; it does not install files by itself. After downloading, restart HA and reload the dashboard. See [HACS metadata refresh](https://www.hacs.xyz/docs/use/repositories/dashboard/#updating-repository-metadata).
+If HACS still offers a commit hash, its metadata may reflect the former prerelease-only repository. On Aviadilo's entry, open the three-dot menu and choose **Update information**, then install the latest normal release (`v0.3.0`). This refresh changes version metadata; it does not install files by itself. After downloading, restart HA and reload the dashboard. See [HACS metadata refresh](https://www.hacs.xyz/docs/use/repositories/dashboard/#updating-repository-metadata).
 
 Normal releases use tags such as `v0.1.0`; development versions remain prereleases and do not replace the normal update channel. HACS should no longer advertise each main-branch commit as an update. **Need a different version?** is still available for deliberate version selection, including the retained `v0.1.0-dev.2`; it is not the routine update path. Repository topics and validation failures do not determine this channel selection.
 

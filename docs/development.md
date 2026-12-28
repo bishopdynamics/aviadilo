@@ -2,7 +2,7 @@
 
 This page covers building and contributing to Aviadilo. To install it in Home Assistant, follow the [README](../README.md#set-up-aviadilo).
 
-The released baseline is **0.2.1**, verified with Home Assistant **2026.9.1** and Chromium **153.0.8010.12**. Detailed past results and session-specific paths are preserved in the [development and verification history](development-history.md).
+The released baseline is **0.3.0**, verified with Home Assistant **2026.9.1** and Chromium **153.0.8010.12**. Detailed past results and session-specific paths are preserved in the [development and verification history](development-history.md).
 
 ## Set up a checkout
 

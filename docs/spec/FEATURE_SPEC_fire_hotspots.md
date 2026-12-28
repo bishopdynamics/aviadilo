@@ -1,6 +1,6 @@
 # SPEC: Fire hotspots layer and sensors (NASA FIRMS)
 
-- **Status:** approved — user confirmed the sensor set and is obtaining a MAP_KEY (2026-09-14).
+- **Status:** complete — user confirmed 0.3.0-dev.2 on the kiosk on 2026-12-28 and authorized normal 0.3.0.
 - **Inputs:** [research](../research/nasa-firms-wildfire-layer.md), Elefant board card #15 `wildfire-map-layer`, user decisions of 2026-09-14 (require a MAP_KEY; HA sensor entities in v1; 250 km / 24 h defaults; no MODIS; perimeters undecided, treated as deferred).
 - **Supersedes:** the ROOT_SPEC non-goal "wildfire overlays" for this addendum only.
 
@@ -139,3 +139,4 @@ None. The user confirmed the three-sensor set and is obtaining a MAP_KEY for sli
 
 - 2026-09-14 — created from the research document and the user's decisions.
 - 2026-09-14 — approved. Suomi NPP dropped from the source list after the user spotted NASA's retirement notice; per-source failure isolation and a constant source list added. Budget note updated to 8 transactions per poll.
+- 2026-12-28 — User confirmed dev.2 works on the kiosk and requested promotion. Normal 0.3.0 changes version metadata only.
