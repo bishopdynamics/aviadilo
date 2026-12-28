@@ -6,6 +6,8 @@ This file is **project-owned**: template migrations never touch it. It holds eve
 
 ## Project-specific rules
 
+- Map loading (2026-12-28): the user approved up to 6 parallel OSM tile downloads with a 200-tile burst allowance refilling at 1 per second, and showing expired saved tiles while they refresh. This replaces the earlier serial one-per-second OSM lane. See docs/spec/FEATURE_SPEC_fast_map_loading.md.
+
 - Release acceptance (2026-12-28): the user confirmed 0.3.0-dev.2 on the kiosk and authorized normal 0.3.0, accepting the fire hotspots layer and sensors.
 
 - Fire hotspots (2026-09-14): the user requires a free NASA FIRMS MAP_KEY (no keyless mode), HA sensor entities in v1, NOAA-20/NOAA-21 sources only, 250 km / 24 h defaults, no MODIS; fire perimeters are undecided and deferred. The user's MAP_KEY is stored only in the ignored root `tmp/`; never write it into docs, memories, briefs, logs or commits, and keep FIRMS 403 handling distinguishing quota from a bad key. See docs/spec/FEATURE_SPEC_fire_hotspots.md.

@@ -4,7 +4,7 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-- [awaiting approval] **Fast map loading** — [draft spec](spec/FEATURE_SPEC_fast_map_loading.md), requested 2026-12-28. Show saved tiles immediately and download new ones in short parallel bursts. Needs the user to approve the OSM request policy change.
+- [in-progress] **Fast map loading** — [spec](spec/FEATURE_SPEC_fast_map_loading.md), requested 2026-12-28. Show saved tiles immediately and download new ones in short parallel bursts. Approved 2026-12-28, including 6 parallel downloads and a 200-tile burst cap.
 
 No other approved implementation tasks remain after the confirmed 0.3.0 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 

@@ -1,6 +1,6 @@
 # SPEC: Fast map loading
 
-- **Status:** draft — awaiting the user's approval of the request policy change.
+- **Status:** in-progress — approved by the user on 2026-12-28, including up to 6 parallel OSM downloads and the 200-tile burst cap.
 - **Parent:** [ROOT_SPEC.md](ROOT_SPEC.md). Supersedes the "at least 1 second between upstream starts, one in flight" decision in [FEATURE_SPEC_kiosk_refinement.md](FEATURE_SPEC_kiosk_refinement.md) and the unchanged-pacing decision in [FEATURE_SPEC_tile_streaming.md](FEATURE_SPEC_tile_streaming.md).
 - **Baseline:** normal 0.3.0.
 
@@ -59,7 +59,7 @@ The user reports basemap tiles arriving at about one per second. That is exactly
 
 ## Open Questions
 
-- Does the user approve bursts of up to 6 parallel OSM downloads with the allowance above?
+None. The user approved the request policy on 2026-12-28.
 
 ## Deferred / Follow-ups
 
@@ -68,3 +68,4 @@ The user reports basemap tiles arriving at about one per second. That is exactly
 ## Change Log
 
 - 2026-12-28 — created from the user's report, measurements and a fresh read of the OSM tile policy.
+- 2026-12-28 — approved by the user, explicitly including 6 parallel downloads and the 200-tile burst cap.
