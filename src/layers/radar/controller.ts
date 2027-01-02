@@ -128,25 +128,62 @@ export function viewportTiles(
   }
   return [];
 }
-async function decode(
+const canceled = () => new DOMException('Canceled', 'AbortError');
+/** Observe both outcomes even after abort; an uncooperative dependency must not
+ * hold a controller slot forever. Late resources still need explicit disposal. */
+function abortable<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  discard?: (value: T) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let aborted = false;
+    const cancel = () => {
+      aborted = true;
+      signal.removeEventListener('abort', cancel);
+      reject(canceled());
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', cancel);
+        if (aborted) discard?.(value);
+        else resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', cancel);
+        reject(error);
+      },
+    );
+    if (signal.aborted) cancel();
+  });
+}
+export async function decode(
   url: string,
   signal: AbortSignal,
 ): Promise<CanvasImageSource> {
+  if (signal.aborted) throw canceled();
   const image = new Image();
   image.src = url;
-  const cancel = () => {
-    image.src = '';
-  };
-  signal.addEventListener('abort', cancel, { once: true });
   try {
-    await image.decode();
-    if (signal.aborted) throw new DOMException('Canceled', 'AbortError');
+    await abortable(image.decode(), signal);
+    if (signal.aborted) throw canceled();
     if (image.naturalWidth !== 256 || image.naturalHeight !== 256)
       throw new Error('Invalid radar dimensions');
     return image;
   } finally {
-    signal.removeEventListener('abort', cancel);
+    // Chromium may leave decode() pending forever after clearing src. Abort the
+    // wrapper first; clearing the image is cleanup, not our cancellation signal.
+    if (signal.aborted) image.src = '';
   }
+}
+interface TileLease {
+  url: string;
+  release(): void;
+}
+interface TileOwnership {
+  pending: number;
+  urls: Map<string, { owners: number; released: boolean }>;
 }
 /** Source selection/HA demand stays with the card; this controller owns rendering work. */
 export class RadarController {
@@ -160,7 +197,8 @@ export class RadarController {
   private playing = false;
   private followLatest = true;
   private disposed = false;
-  private buffer = new Map<string, RadarImage>();
+  private buffer = new Map<string, RadarImage & TileLease>();
+  private ownership = new Map<string, TileOwnership>();
   private ready = true;
   private inFlight = 0;
   private slots = new Set<() => void>();
@@ -332,7 +370,54 @@ export class RadarController {
     const image = this.buffer.get(key);
     if (!image) return;
     this.buffer.delete(key);
-    this.client.releaseTile(image.url);
+    image.release();
+  }
+  private async acquire(
+    tile: RadarTile,
+    signal: AbortSignal,
+  ): Promise<TileLease> {
+    const key = tileKey(tile);
+    let record = this.ownership.get(key);
+    if (!record) {
+      record = { pending: 0, urls: new Map() };
+      this.ownership.set(key, record);
+    }
+    const ownership = record;
+    const cleanup = () => {
+      if (
+        !ownership.pending &&
+        [...ownership.urls.values()].every((u) => !u.owners)
+      )
+        this.ownership.delete(key);
+    };
+    ownership.pending++;
+    try {
+      const url = await this.client.loadTile(tile, signal);
+      let resource = ownership.urls.get(url);
+      if (!resource) {
+        resource = { owners: 0, released: false };
+        ownership.urls.set(url, resource);
+      }
+      const owned = resource;
+      owned.owners++;
+      let released = false;
+      return {
+        url,
+        release: () => {
+          if (released) return;
+          released = true;
+          owned.owners--;
+          if (!owned.owners && !owned.released) {
+            owned.released = true;
+            this.client.releaseTile(url);
+          }
+          cleanup();
+        },
+      };
+    } finally {
+      ownership.pending--;
+      cleanup();
+    }
   }
   private needed(frame: string): RadarTile[] {
     if (!this.viewport || !this.manifest) return [];
@@ -388,8 +473,8 @@ export class RadarController {
     return true;
   }
   private async load(index: number, signal: AbortSignal): Promise<BufferFrame> {
-    // A canceled decode may still own a client URL. Drain the old generation
-    // before acquiring URLs again, so its release cannot revoke a replacement.
+    // Drain abort-aware wrappers so known URLs are released before reuse.
+    // Underlying dependencies that ignore abort do not hold these slots.
     while (this.inFlight > 0 && !signal.aborted)
       await new Promise<void>((resolve) => this.slots.add(resolve));
     if (signal.aborted) throw new Error('Canceled');
@@ -410,7 +495,7 @@ export class RadarController {
     let failed = false;
     const run = async () => {
       while (missing.length && !signal.aborted) {
-        // Canceled requests retain their reservations until they settle.
+        // Canceled wrappers release reservations promptly.
         while (this.inFlight >= 4 && !signal.aborted)
           await new Promise<void>((resolve) => this.slots.add(resolve));
         if (signal.aborted || !missing.length) return;
@@ -420,18 +505,23 @@ export class RadarController {
         }
         const tile = missing.shift()!;
         this.inFlight++;
-        let url: string | undefined;
+        let lease: TileLease | undefined;
         try {
-          url = await this.client.loadTile(tile, signal);
-          if (signal.aborted) throw new Error('Canceled');
-          const image = await (this.options.decode ?? decode)(url, signal);
-          if (signal.aborted) throw new Error('Canceled');
-          this.buffer.set(tileKey(tile), { tile, url, image });
-          url = undefined;
+          lease = await abortable(this.acquire(tile, signal), signal, (late) =>
+            late.release(),
+          );
+          if (signal.aborted) throw canceled();
+          const image = await abortable(
+            (this.options.decode ?? decode)(lease.url, signal),
+            signal,
+          );
+          if (signal.aborted) throw canceled();
+          this.buffer.set(tileKey(tile), { tile, ...lease, image });
+          lease = undefined;
           if (!this.displayed) this.displayed = frame;
           this.emit();
         } catch {
-          if (url) this.client.releaseTile(url);
+          lease?.release();
           failed = true;
         } finally {
           this.inFlight--;
