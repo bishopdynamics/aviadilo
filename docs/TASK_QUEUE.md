@@ -4,7 +4,7 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-- [in-progress] Fast radar loading — [spec](spec/FEATURE_SPEC_fast_radar.md). Slices 1 and 2 dispatched in parallel 2027-01-01.
+- [in-progress] Fast radar loading — [spec](spec/FEATURE_SPEC_fast_radar.md). Implemented and published as prerelease 0.3.2-dev.1 on 2027-01-01; awaiting the user's kiosk confirmation.
 
 No other approved implementation tasks remain after the confirmed 0.3.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 
