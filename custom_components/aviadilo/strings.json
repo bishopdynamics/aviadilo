@@ -37,7 +37,7 @@
       },
       "advanced": {
         "title": "Conservative provider pacing",
-        "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits.",
+        "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits. Radar downloads several tiles at once, then waits when the minute limit is reached. NOAA MRMS and KSOX share one limit.",
         "data": {
           "adsb_fi_min_interval_s": "adsb.fi minimum interval",
           "adsb_lol_min_interval_s": "ADSB.lol minimum interval",
@@ -97,7 +97,7 @@
       },
       "advanced": {
         "title": "Conservative provider pacing",
-        "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits.",
+        "description": "These settings can only reduce request rates. All viewers, retries, metadata and tiles share these limits. Radar downloads several tiles at once, then waits when the minute limit is reached. NOAA MRMS and KSOX share one limit.",
         "data": {
           "adsb_fi_min_interval_s": "adsb.fi minimum interval",
           "adsb_lol_min_interval_s": "ADSB.lol minimum interval",

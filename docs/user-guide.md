@@ -77,6 +77,8 @@ Dragging or zooming suspends automatic fitting. Recenter returns to the configur
 
 The card editor controls that card's view, filters, units, layers and presentation. Expanding the view does not enlarge the integration's aircraft collection area. Display changes reuse available data. Multiple viewers share provider queues and cached responses; source limits can make effective refresh slower than the requested interval.
 
+Radar downloads up to 6 RainViewer tiles or 4 NOAA tiles at once. RainViewer can start a burst of up to 40 requests and NOAA up to 30, with smaller bursts when you lower the settings. The allowance replenishes at the configured rate, and requests never exceed that setting in any 60-second period (at most 50 for RainViewer and 30 for NOAA). Metadata, retries and every viewer share these allowances; NOAA MRMS and KSOX share one allowance. When it is used up, tiles wait. Reloading the integration does not reset the allowance. A single temporary failure delays that tile; a provider rate-limit response or three consecutive failures pauses that source.
+
 ## Updates and troubleshooting
 
 A blank basemap with **Refusing to allow … to subscribe to event aviadilo/assets_changed** is a permissions bug in releases through v0.2.0-dev.2. Update to v0.2.0-dev.3 or later, restart HA and reload the kiosk page. Keep the kiosk's existing regular/read-only role: MQTT and administrator permissions are not involved. Browser cache/profile clearing alone cannot correct this server-side refusal. The fixed version uses a dedicated authenticated metadata subscription while preserving HA's event and entity access restrictions.

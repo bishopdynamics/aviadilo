@@ -89,6 +89,13 @@ class Scheduler:
         for name, ceiling in (("rainviewer", 50), ("noaa", 30), ("dwd", 10)):
             limit = max(1, min(ceiling, pacing[f"{name}_requests_per_minute"]))
             self.buckets[name] = Bucket(60 / limit, limit)
+        for name, concurrency, capacity in (("rainviewer", 6, 40), ("noaa", 4, 30)):
+            bucket = self.buckets[name]
+            bucket.concurrency = concurrency
+            bucket.capacity = min(capacity, bucket.limit or capacity)
+            bucket.tokens = bucket.capacity
+            bucket.updated = self.clock()
+            bucket.failure_tolerance = 3
         osm = self.buckets["osm_standard"]
         osm.concurrency = 6
         osm.capacity = max(1, int(200 // osm.interval))
@@ -218,6 +225,7 @@ class Scheduler:
         block: bool,
         background: bool,
     ) -> T:
+        retry_at = 0.0
         while True:
             if bucket.blocked:
                 raise ProviderBlocked("Correct provider configuration and reload the integration")
@@ -226,7 +234,15 @@ class Scheduler:
                 bucket.capacity, bucket.tokens + max(0, now - bucket.updated) / bucket.interval
             )
             bucket.updated = now
-            ready = max(bucket.cooldown, now + max(0, 1 - bucket.tokens) * bucket.interval)
+            ready = max(
+                bucket.cooldown, retry_at, now + max(0, 1 - bucket.tokens) * bucket.interval
+            )
+            if bucket.limit:
+                while bucket.starts and bucket.starts[0] <= now - 60:
+                    bucket.starts.popleft()
+                if len(bucket.starts) >= bucket.limit:
+                    # A reduced limit on reload may leave more than limit starts.
+                    ready = max(ready, bucket.starts[-bucket.limit] + 60)
             if background:
                 ready = max(ready, bucket.refresh_after)
             bucket.changed.clear()
@@ -246,6 +262,8 @@ class Scheduler:
                     changed.cancel()
                     await asyncio.gather(sleeper, changed, return_exceptions=True)
                 continue
+            if bucket.limit:
+                bucket.starts.append(now)
             bucket.tokens -= 1
             bucket.in_flight += 1
             if background:
@@ -282,6 +300,10 @@ class Scheduler:
                 bucket.state = "cooldown" if bucket.cooldown > self.clock() else "unavailable"
                 if not retry:
                     raise
+                if bucket.limit:
+                    # Delay this retry without holding a concurrency slot or
+                    # pausing unrelated tiles after an isolated failure.
+                    retry_at = self.clock() + bucket.interval
             else:
                 bucket.failures = 0
                 bucket.state = "cooldown" if bucket.cooldown > self.clock() else "current"
