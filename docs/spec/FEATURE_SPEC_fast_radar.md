@@ -1,6 +1,6 @@
 # SPEC: Fast radar loading
 
-- **Status:** approved — the user approved all three parts and the burst limits on 2027-01-01.
+- **Status:** implemented, awaiting kiosk confirmation of 0.3.2-dev.1 — the user approved all three parts and the burst limits on 2027-01-01.
 - **Parent:** [ROOT_SPEC.md](ROOT_SPEC.md). Supersedes its serial, evenly spaced radar tile requests. Follows the approach of [FEATURE_SPEC_fast_map_loading.md](FEATURE_SPEC_fast_map_loading.md).
 - **Baseline:** normal 0.3.1.
 
@@ -60,7 +60,13 @@ None.
 ## Deferred / Follow-ups
 
 - Prefetching loop frames beyond the next one.
+- Downloads already started when the view changes are cancelled and still count against the minute limit. Letting them finish into the cache would stretch the allowance during rapid zooming.
 
 ## Change Log
 
 - 2027-01-01 — created from the user's report and measurements; approved by the user.
+- 2027-01-01 — implemented. Isolated HA, 1280×900 window, RainViewer fixture with 620 ms latency, same script for both versions:
+  - Cold 20-tile view: 25.2 s → 4.1 s, first radar at about 1.4 s including page load.
+  - Zooming 5 steps in and 4 out from the native level: 0.3.1 blanked about 0.3 s and made 1–6 requests per step with everything saved; the new build made none and never blanked.
+  - Eight rapid zooms mid-load: never blank, complete 7.5 s after the first click with allowance available. After a cold load had used most of the minute's 50 requests, the last edge tiles took 58 s.
+- 2027-01-01 — review found a permanent stall: in Chromium `image.decode()` never settles if `src` is cleared right after the call. Decoding and loading now settle on abort regardless, with tests; the affected browser test passed 30 of 30 repeats (previously 25 of 30).
