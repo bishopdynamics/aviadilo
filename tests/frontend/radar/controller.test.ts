@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RadarController,
+  decode,
   viewportTiles,
   type RadarManifest,
   type TileClient,
@@ -68,34 +69,36 @@ afterEach(() => {
   for (const c of instances) c.dispose();
   instances.length = 0;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('radar controller', () => {
-  it('drains canceled decoding before reacquiring the same client URL', async () => {
-    const gate = deferred<CanvasImageSource>();
+  it('abandons a decode that never settles after abort and loads the next view', async () => {
     let first = true;
     const { client, controller } = setup({}, async () => {
       if (first) {
         first = false;
-        return gate.promise;
+        return new Promise<CanvasImageSource>(() => {});
       }
       return {} as CanvasImageSource;
     });
     await flush();
     const calls = client.loadTile.mock.calls.length;
-    controller.setReady(false);
-    controller.setReady(true);
+    controller.setViewport({ ...viewport, zoom: 8 });
     await flush();
-    expect(client.loadTile).toHaveBeenCalledTimes(calls);
-    gate.resolve({} as CanvasImageSource);
-    await flush();
+    expect(client.loadTile.mock.calls.length).toBeGreaterThan(calls);
     expect(controller.view().state).toBe('current');
     const released = new Set(client.releaseTile.mock.calls.map(([url]) => url));
     expect(controller.view().images.every((i) => !released.has(i.url))).toBe(
       true,
     );
+    expect(client.releaseTile).toHaveBeenCalledTimes(1);
+    controller.dispose();
+    expect(client.releaseTile.mock.calls.length).toBe(
+      client.loadTile.mock.calls.length,
+    );
   });
-  it('keeps canceled requests in the four-slot budget until they settle', async () => {
+  it('abandons four nonsettling canceled loads and releases their late unique URLs once', async () => {
     const client = new Client();
     const gates: ReturnType<typeof deferred<string>>[] = [];
     client.loadTile.mockImplementation(() => {
@@ -117,14 +120,114 @@ describe('radar controller', () => {
     c.receive(manifest());
     expect(gates).toHaveLength(4);
     c.setViewport(viewport);
-    expect(gates).toHaveLength(4);
-    for (let i = 0; i < 4; i++) gates[i].resolve(`blob:obsolete-${i}`);
     await flush();
     expect(gates.length).toBe(4 + viewportTiles(viewport, manifest()).length);
     for (let i = 4; i < gates.length; i++) gates[i].resolve(`blob:new-${i}`);
     await flush();
     expect(c.view().state).toBe('current');
+    expect(c.view().decodedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+    for (let i = 0; i < 4; i++) gates[i].resolve(`blob:obsolete-${i}`);
+    await flush();
     expect(client.releaseTile).toHaveBeenCalledTimes(4);
+    c.dispose();
+    const released = client.releaseTile.mock.calls.map(([url]) => url);
+    expect(new Set(released).size).toBe(released.length);
+    expect(released.length).toBe(gates.length);
+  });
+  it.each([false, true])(
+    'does not revoke a reacquired late URL (new owner released: %s)',
+    async (released) => {
+      const client = new Client();
+      const old = deferred<string>();
+      client.loadTile
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValue('blob:shared');
+      const c = new RadarController(client, {
+        decode: async () => ({}) as CanvasImageSource,
+      });
+      instances.push(c);
+      c.setViewport(viewport);
+      c.receive(manifest());
+      await flush();
+      c.setViewport({ ...viewport, zoom: 8 });
+      await flush();
+      expect(c.view().state).toBe('current');
+      expect(client.releaseTile).not.toHaveBeenCalled();
+      if (released) c.dispose();
+      old.resolve('blob:shared');
+      await flush();
+      expect(client.releaseTile).toHaveBeenCalledTimes(released ? 1 : 0);
+      c.dispose();
+      expect(client.releaseTile).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('real decode rejects promptly even when Image.decode never settles', async () => {
+    const image = { src: '', decode: vi.fn(() => new Promise<void>(() => {})) };
+    vi.stubGlobal(
+      'Image',
+      class {
+        constructor() {
+          return image;
+        }
+      },
+    );
+    const abort = new AbortController();
+    const remove = vi.spyOn(abort.signal, 'removeEventListener');
+    const pending = decode('blob:test', abort.signal);
+    const rejected = expect(pending).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    await Promise.resolve();
+    abort.abort();
+    await rejected;
+    expect(image.src).toBe('');
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+  it('real decode handles already-aborted signals without constructing an Image', async () => {
+    const image = vi.fn();
+    vi.stubGlobal('Image', image);
+    const abort = new AbortController();
+    abort.abort();
+    await expect(decode('blob:test', abort.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(image).not.toHaveBeenCalled();
+  });
+  it('real decode consumes a losing rejection and removes its abort listener on success', async () => {
+    let reject!: (error: Error) => void;
+    const image = {
+      src: '',
+      naturalWidth: 256,
+      naturalHeight: 256,
+      decode: vi.fn(
+        () =>
+          new Promise<void>((_, no) => {
+            reject = no;
+          }),
+      ),
+    };
+    vi.stubGlobal(
+      'Image',
+      class {
+        constructor() {
+          return image;
+        }
+      },
+    );
+    const abort = new AbortController();
+    const pending = decode('blob:test', abort.signal);
+    const rejected = expect(pending).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    abort.abort();
+    await rejected;
+    reject(new Error('late decode failure'));
+    await flush();
+    image.decode.mockResolvedValue(undefined);
+    const live = new AbortController();
+    const remove = vi.spyOn(live.signal, 'removeEventListener');
+    expect(await decode('blob:good', live.signal)).toBe(image);
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
   });
   it('retains partial cold imagery on failure and retries only the missing tile', async () => {
     const client = new Client();
