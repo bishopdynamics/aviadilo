@@ -395,8 +395,8 @@ async def test_noaa_metadata_and_tiles_share_one_paced_bucket(tmp_path: Path) ->
             scheduler.request(b.provider, "metadata", lambda: fetch(b)),
             scheduler.request(a.provider, "tile-xyz", tile),
         )
-        assert [time for _, time in starts] == [0, 2, 4]
-        assert list(scheduler.buckets["noaa"].starts) == [0, 2, 4]
+        assert [time for _, time in starts] == [0, 0, 0]
+        assert list(scheduler.buckets["noaa"].starts) == [0, 0, 0]
         assert len(session.calls) == 2
     finally:
         await scheduler.close()

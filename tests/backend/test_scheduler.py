@@ -35,8 +35,6 @@ class Clock:
     [
         ("adsb_fi", 2, 4),
         ("adsb_lol", 10, 4),
-        ("rainviewer", 1.2, 101),
-        ("noaa_mrms", 2, 61),
         ("dwd_icon_global", 6, 21),
         ("nasa_firms", 10, 4),
     ],
@@ -68,7 +66,8 @@ async def test_noaa_bucket_and_conservative_options() -> None:
         return clock()
 
     assert await queue.request("noaa_mrms", "metadata", fetch) == 0
-    assert await queue.request("noaa_ksox", "tile", fetch) == 4
+    assert await queue.request("noaa_ksox", "tile", fetch) == 0
+    assert list(queue.buckets["noaa"].starts) == [0, 0]
     await queue.close()
 
 
@@ -526,3 +525,169 @@ async def test_waiting_viewer_overtakes_refresh_before_first_task_turn() -> None
     assert order == ["viewer", "refresh"]
     assert scheduler.buckets["osm_standard"].viewers == 0
     await scheduler.close()
+
+
+@pytest.mark.parametrize(
+    "provider,limit,capacity",
+    [("rainviewer", 50, 40), ("rainviewer", 7, 7), ("noaa_mrms", 30, 30), ("noaa_ksox", 5, 5)],
+)
+async def test_radar_burst_refill_and_rolling_minutes(
+    provider: str, limit: int, capacity: int
+) -> None:
+    clock = Clock()
+    lane = Scheduler.bucket_name(provider)
+    pacing = {**DEFAULTS["provider_pacing"], f"{lane}_requests_per_minute": limit}
+    scheduler = Scheduler(pacing, clock=clock, sleep=clock.sleep)
+    starts = []
+
+    async def fetch() -> float:
+        return clock()
+
+    for i in range(limit * 5):
+        starts.append(await scheduler.request(provider, str(i), fetch))
+    assert starts[:capacity] == [0] * capacity
+    assert starts[capacity] == pytest.approx(60 if capacity == limit else 60 / limit)
+    assert starts[-1] >= 240
+    assert all(starts[i + limit] - start >= 60 - 1e-8 for i, start in enumerate(starts[:-limit]))
+    await scheduler.close()
+
+
+@pytest.mark.parametrize("provider,concurrency", [("rainviewer", 6), ("noaa_mrms", 4)])
+async def test_radar_parallel_cold_load(provider: str, concurrency: int) -> None:
+    # Advance only after all active producers are waiting: concurrent sleeps
+    # share a deadline instead of each advancing the clock independently.
+    clock = Clock()
+    scheduler = Scheduler(DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep)
+    gates: list[asyncio.Future[None]] = []
+    starts = []
+
+    async def fetch() -> None:
+        starts.append(clock())
+        gate = asyncio.get_running_loop().create_future()
+        gates.append(gate)
+        await gate
+
+    tasks = [asyncio.create_task(scheduler.request(provider, str(i), fetch)) for i in range(24)]
+    for batch in range(24 // concurrency):
+        for _ in range(30):
+            await asyncio.sleep(0)
+        assert len(gates) == concurrency
+        assert len(starts) == (batch + 1) * concurrency
+        clock.now += 0.620
+        for gate in gates:
+            gate.set_result(None)
+        gates.clear()
+    await asyncio.gather(*tasks)
+    assert clock() == pytest.approx(2.48 if concurrency == 6 else 3.72)
+    await scheduler.close()
+
+
+@pytest.mark.parametrize("provider", ["rainviewer", "noaa_ksox"])
+@pytest.mark.parametrize("new_limit", [None, 3, 50])
+async def test_radar_reload_preserves_debt_starts_and_failures(
+    provider: str, new_limit: int | None
+) -> None:
+    clock = Clock()
+    lane = Scheduler.bucket_name(provider)
+    pacing = {**DEFAULTS["provider_pacing"], f"{lane}_requests_per_minute": 10}
+    scheduler = Scheduler(pacing, clock=clock, sleep=clock.sleep, jitter=lambda: 0)
+
+    async def fail() -> None:
+        raise ProviderError(503)
+
+    for i in range(3):
+        with pytest.raises(ProviderError):
+            await scheduler.request(provider, str(i), fail, retry=False)
+    await scheduler.close()
+    if new_limit is not None:
+        pacing[f"{lane}_requests_per_minute"] = new_limit
+    replacement = Scheduler(pacing, clock=clock, sleep=clock.sleep, history=scheduler.buckets)
+    bucket = replacement.buckets[lane]
+    assert bucket.capacity - bucket.tokens == 3
+    assert list(bucket.starts) == [0, 0, 0]
+    assert bucket.cooldown == 30 and bucket.failures == 3
+    assert bucket.in_flight == 0
+
+    async def success() -> float:
+        return clock()
+
+    assert await replacement.request(provider, "new", success) >= (60 if new_limit == 3 else 30)
+    await replacement.close()
+
+
+@pytest.mark.parametrize("provider", ["rainviewer", "noaa_mrms"])
+@pytest.mark.parametrize("error", [ProviderError(503), TimeoutError(), OSError()])
+async def test_radar_isolated_failure_and_three_failure_pause(
+    provider: str, error: Exception
+) -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+    bucket = scheduler.buckets[Scheduler.bucket_name(provider)]
+
+    async def fail() -> None:
+        raise error
+
+    async def success() -> float:
+        return clock()
+
+    with pytest.raises(type(error)):
+        await scheduler.request(provider, "isolated", fail, retry=False)
+    assert await scheduler.request(provider, "unrelated", success) == 0
+    assert bucket.failures == 0
+    for i in range(3):
+        with pytest.raises(type(error)):
+            await scheduler.request(provider, str(i), fail, retry=False)
+        assert clock() == 0
+        assert bucket.cooldown == (30 if i == 2 else 0)
+    assert await scheduler.request(provider, "recovery", success) == 30
+    await scheduler.close()
+
+
+@pytest.mark.parametrize("provider", ["rainviewer", "noaa_ksox"])
+async def test_radar_retry_delays_and_all_attempts_count(provider: str) -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+    starts = []
+
+    async def fetch() -> None:
+        starts.append(clock())
+        if len(starts) < 4:
+            raise ProviderError(503)
+
+    await scheduler.request(provider, "retry", fetch)
+    bucket = scheduler.buckets[Scheduler.bucket_name(provider)]
+    assert starts == [0, bucket.interval, 2 * bucket.interval, 2 * bucket.interval + 30]
+    assert list(bucket.starts) == starts
+    await scheduler.close()
+
+
+@pytest.mark.parametrize("provider", ["rainviewer", "noaa_mrms"])
+async def test_radar_429_and_cancellation_survive_reload(provider: str) -> None:
+    clock = Clock()
+    scheduler = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, jitter=lambda: 0
+    )
+
+    async def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    async def throttled() -> None:
+        raise ProviderError(429, "120")
+
+    with pytest.raises(asyncio.CancelledError):
+        await scheduler.request(provider, "cancelled", cancelled)
+    with pytest.raises(ProviderError):
+        await scheduler.request(provider, "429", throttled, retry=False)
+    await scheduler.close()
+    replacement = Scheduler(
+        DEFAULTS["provider_pacing"], clock=clock, sleep=clock.sleep, history=scheduler.buckets
+    )
+    bucket = replacement.buckets[Scheduler.bucket_name(provider)]
+    assert bucket.capacity - bucket.tokens == 2
+    assert list(bucket.starts) == [0, 0]
+    assert bucket.failures == 1 and bucket.cooldown == 120
+    await replacement.close()

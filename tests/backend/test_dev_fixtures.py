@@ -38,9 +38,11 @@ async def test_fixture_service_collects_all_layers_and_gateway_serves_cached_til
     fixture = FixtureSession()
     service.session = cast(ClientSession, fixture)
     # This is exclusively synthetic I/O. Retain the real scheduler and cache,
-    # removing wall-clock pacing from this transport compatibility regression.
+    # Remove serial pacing; burst lanes already have enough initial tokens and
+    # retain their positive refill intervals.
     for bucket in service.scheduler.buckets.values():
-        bucket.interval = 0
+        if not bucket.capacity:
+            bucket.interval = 0
     messages: list[dict[str, Any]] = []
     await service.start()
     try:

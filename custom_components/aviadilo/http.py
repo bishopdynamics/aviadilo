@@ -29,6 +29,10 @@ if TYPE_CHECKING:
     from .service import AviadiloService, Viewer
 
 TILE_TIMEOUT_SECONDS = 120
+# At most 64 distinct radar jobs leave 64 of the scheduler's 128 slots
+# for basemap, metadata and other providers; coalesced tiles use fewer.
+MAX_TILE_REQUESTS_PER_USER = 32
+MAX_TILE_REQUESTS_TOTAL = 64
 MAX_TILE_BYTES = 2 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -205,7 +209,10 @@ class TileGateway:
         )
         if not audience:
             raise TileRejected("No active viewer demand for this tile")
-        if self.users.get(user, 0) >= 8 or sum(self.users.values()) >= 32:
+        if (
+            self.users.get(user, 0) >= MAX_TILE_REQUESTS_PER_USER
+            or sum(self.users.values()) >= MAX_TILE_REQUESTS_TOTAL
+        ):
             raise QueueFull("Tile request limit reached")
         self.users[user] = self.users.get(user, 0) + 1
         token = object()

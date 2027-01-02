@@ -329,7 +329,7 @@ async def test_per_user_bound_and_cancellation(
     calls = intercept(monkeypatch, service, [Response(gate=asyncio.Event())])
     user = next(iter(service.viewers.values())).user_id
     tile = Tile("rainviewer", "radar", query["frame"], 0, 0, 0, 256, "default")
-    requests = [asyncio.create_task(service.tiles.get(user, tile, 1, 0)) for _ in range(8)]
+    requests = [asyncio.create_task(service.tiles.get(user, tile, 1, 0)) for _ in range(32)]
     for _ in range(100):
         await asyncio.sleep(0.001)
         if calls:
@@ -409,10 +409,82 @@ async def test_new_revision_waits_for_canceled_same_key_work(
     new = asyncio.create_task(service.tiles.get(viewer.user_id, tile, 1, 1))
     await asyncio.sleep(0)
     drain.set()
-    service.scheduler.buckets["rainviewer"].next_start = 0
     with pytest.raises(asyncio.CancelledError):
         await old
     result = await new
     assert result.payload == png() and len(calls) == 2
     assert not service.tiles.users and not service.tiles.jobs
     await ws.close()
+
+
+@pytest.mark.parametrize("user_count", [1, 2])
+async def test_several_cards_queue_within_admission_limits(
+    hass: HomeAssistant,
+    transport: tuple[TestClient[Any, Any], str],
+    monkeypatch: pytest.MonkeyPatch,
+    user_count: int,
+) -> None:
+    from dataclasses import replace
+
+    from custom_components.aviadilo.http import MAX_TILE_REQUESTS_PER_USER, MAX_TILE_REQUESTS_TOTAL
+    from custom_components.aviadilo.scheduler import QueueFull
+
+    ws, query = await setup_radar(hass, transport)
+    service = hass.data[DOMAIN]
+    gate = asyncio.Event()
+    calls = intercept(monkeypatch, service, [Response(gate=gate)])
+    original = next(iter(service.viewers.values()))
+    tasks = []
+    for user in range(user_count):
+        for card in range(8):
+            viewer = replace(
+                original,
+                user_id=f"user-{user}",
+                subscription_id=card + 1,
+                viewport={"west": -180, "east": 180, "north": 85, "south": -85, "zoom": 3},
+            )
+            service.watch(f"user-{user}-card-{card}", viewer)
+            for slot in range(4):
+                index = user * 32 + card * 4 + slot
+                tile = Tile(
+                    "rainviewer", "radar", query["frame"], 3, index % 8, index // 8, 256, "default"
+                )
+                tasks.append(
+                    asyncio.create_task(service.tiles.get(viewer.user_id, tile, card + 1, 0))
+                )
+    try:
+        for _ in range(1000):
+            await asyncio.sleep(0.001)
+            if (
+                sum(provider == "rainviewer" for provider, _ in service.scheduler.jobs)
+                == user_count * 32
+            ):
+                break
+        assert len(calls) == 6
+        assert service.tiles.users == {
+            f"user-{i}": MAX_TILE_REQUESTS_PER_USER for i in range(user_count)
+        }
+        assert len(service.tiles.jobs) == min(user_count * 32, MAX_TILE_REQUESTS_TOTAL)
+        assert (
+            sum(provider == "rainviewer" for provider, _ in service.scheduler.jobs)
+            == user_count * 32
+        )
+        assert len(service.scheduler.jobs) < service.scheduler.max_pending
+        with pytest.raises(QueueFull):
+            await service.tiles.get("user-0", tile, 1, 0)
+        if user_count == 2:
+            service.watch("third-user", replace(viewer, user_id="third", subscription_id=1))
+            with pytest.raises(QueueFull):
+                await service.tiles.get("third", tile, 1, 0)
+        # Release a complete ordinary cold view; larger overloads are cancelled
+        # below rather than waiting a real rolling minute in this transport test.
+        if user_count == 1:
+            gate.set()
+            entries = await asyncio.gather(*tasks)
+            assert len(entries) == 32 and all(entry.payload == png() for entry in entries)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await ws.close()
+    assert not service.tiles.users and not service.tiles.jobs
