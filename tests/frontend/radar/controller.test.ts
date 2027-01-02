@@ -71,6 +71,208 @@ afterEach(() => {
 });
 
 describe('radar controller', () => {
+  it('drains canceled decoding before reacquiring the same client URL', async () => {
+    const gate = deferred<CanvasImageSource>();
+    let first = true;
+    const { client, controller } = setup({}, async () => {
+      if (first) {
+        first = false;
+        return gate.promise;
+      }
+      return {} as CanvasImageSource;
+    });
+    await flush();
+    const calls = client.loadTile.mock.calls.length;
+    controller.setReady(false);
+    controller.setReady(true);
+    await flush();
+    expect(client.loadTile).toHaveBeenCalledTimes(calls);
+    gate.resolve({} as CanvasImageSource);
+    await flush();
+    expect(controller.view().state).toBe('current');
+    const released = new Set(client.releaseTile.mock.calls.map(([url]) => url));
+    expect(controller.view().images.every((i) => !released.has(i.url))).toBe(
+      true,
+    );
+  });
+  it('keeps canceled requests in the four-slot budget until they settle', async () => {
+    const client = new Client();
+    const gates: ReturnType<typeof deferred<string>>[] = [];
+    client.loadTile.mockImplementation(() => {
+      const g = deferred<string>();
+      gates.push(g);
+      return g.promise;
+    });
+    const c = new RadarController(client, {
+      decode: async () => ({}) as CanvasImageSource,
+    });
+    instances.push(c);
+    c.setViewport({
+      ...viewport,
+      west: -125,
+      east: -110,
+      south: 30,
+      north: 40,
+    });
+    c.receive(manifest());
+    expect(gates).toHaveLength(4);
+    c.setViewport(viewport);
+    expect(gates).toHaveLength(4);
+    for (let i = 0; i < 4; i++) gates[i].resolve(`blob:obsolete-${i}`);
+    await flush();
+    expect(gates.length).toBe(4 + viewportTiles(viewport, manifest()).length);
+    for (let i = 4; i < gates.length; i++) gates[i].resolve(`blob:new-${i}`);
+    await flush();
+    expect(c.view().state).toBe('current');
+    expect(client.releaseTile).toHaveBeenCalledTimes(4);
+  });
+  it('retains partial cold imagery on failure and retries only the missing tile', async () => {
+    const client = new Client();
+    client.loadTile.mockRejectedValueOnce(new Error('missing'));
+    const c = new RadarController(client, {
+      decode: async () => ({}) as CanvasImageSource,
+    });
+    instances.push(c);
+    const wide = { ...viewport, west: -125, east: -110, south: 30, north: 40 };
+    c.setViewport(wide);
+    c.receive(manifest());
+    await flush();
+    expect(c.view().state).toBe('stale');
+    expect(c.view().images.length).toBe(
+      viewportTiles(wide, manifest()).length - 1,
+    );
+    const count = client.loadTile.mock.calls.length;
+    c.receive(manifest());
+    await flush();
+    expect(client.loadTile).toHaveBeenCalledTimes(count + 1);
+    expect(c.view().state).toBe('current');
+  });
+  it('reuses native tiles through zoom 7 to 12 and back while paused', async () => {
+    const { client, controller } = setup();
+    await flush();
+    const count = client.loadTile.mock.calls.length;
+    controller.setReady(false);
+    for (const zoom of [8, 9, 10, 11, 12, 11, 10, 9, 8, 7]) {
+      controller.setViewport({ ...viewport, zoom });
+      expect(controller.view().state).toBe('current');
+      expect(controller.view().images.length).toBeGreaterThan(0);
+    }
+    controller.setViewport({ ...viewport, west: 0, east: 10 });
+    await flush();
+    expect(client.loadTile).toHaveBeenCalledTimes(count);
+    controller.setReady(true);
+    await flush();
+    expect(client.loadTile.mock.calls.length).toBeGreaterThan(count);
+  });
+  it('limits requests to four, publishes progressively, retries only missing failures and never mixes frames', async () => {
+    const client = new Client();
+    const gates: ReturnType<typeof deferred<string>>[] = [];
+    client.loadTile.mockImplementation(() => {
+      const gate = deferred<string>();
+      gates.push(gate);
+      return gate.promise;
+    });
+    const c = new RadarController(client, {
+      decode: async () => ({}) as CanvasImageSource,
+    });
+    instances.push(c);
+    c.setViewport({
+      ...viewport,
+      west: -125,
+      east: -110,
+      south: 30,
+      north: 40,
+    });
+    c.setReady(false);
+    c.receive(manifest());
+    expect(gates).toHaveLength(0);
+    c.setReady(true);
+    expect(gates).toHaveLength(4);
+    gates[0].resolve('blob:first');
+    await flush();
+    expect(c.view().images).toHaveLength(1);
+    expect(gates).toHaveLength(5);
+    // Settle all remaining work, including requests added by freed slots.
+    for (let i = 1; i < gates.length; i++) {
+      gates[i].resolve(`blob:${i}`);
+      await flush();
+    }
+    expect(c.view().state).toBe('current');
+    const oldTime = c.view().displayedTime;
+    const start = gates.length;
+    c.seek(0);
+    gates[start].resolve('blob:candidate');
+    await flush();
+    expect(c.view().displayedTime).toBe(oldTime);
+    expect(c.view().images.every((i) => i.tile.frame === 'opaque-5')).toBe(
+      true,
+    );
+    for (let i = start + 1; i < gates.length; i++) {
+      gates[i].resolve(`blob:${i}`);
+      await flush();
+    }
+    expect(c.view().images.every((i) => i.tile.frame === 'opaque-0')).toBe(
+      true,
+    );
+    client.loadTile.mockRejectedValueOnce(new Error('missing'));
+    const failedStart = gates.length;
+    c.seek(1);
+    await flush();
+    for (let i = failedStart; i < gates.length; i++) {
+      gates[i].resolve(`blob:${i}`);
+      await flush();
+    }
+    expect(c.view().state).toBe('stale');
+    expect(c.view().displayedTime).toBe(manifest().frames[0].time);
+    const requests = client.loadTile.mock.calls.length;
+    await flush();
+    expect(client.loadTile).toHaveBeenCalledTimes(requests);
+    c.receive(manifest());
+    expect(client.loadTile).toHaveBeenCalledTimes(requests + 1);
+    gates.at(-1)!.resolve('blob:retry');
+    await flush();
+    expect(c.view().state).toBe('current');
+  });
+  it('uses only intersecting same-frame placeholders until exact tiles complete', async () => {
+    const { client, controller } = setup();
+    await flush();
+    controller.setReady(false);
+    controller.setViewport({ ...viewport, zoom: 6 });
+    expect(controller.view().images.every((i) => i.tile.z === 7)).toBe(true);
+    controller.setReady(true);
+    await flush();
+    expect(controller.view().images.every((i) => i.tile.z === 6)).toBe(true);
+    expect(client.releaseTile).not.toHaveBeenCalled();
+  });
+  it('bounds many pans and loop frames without releasing visible tiles and releases every URL exactly once', async () => {
+    const { client, controller } = setup();
+    await flush();
+    const off = controller.subscribe((view) => {
+      const released = new Set(
+        client.releaseTile.mock.calls.map(([url]) => url),
+      );
+      expect(view.images.every((i) => !released.has(i.url))).toBe(true);
+      expect(view.decodedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+    });
+    for (let pan = 0; pan < 40; pan++) {
+      controller.setViewport({
+        ...viewport,
+        west: -170 + pan * 8,
+        east: -165 + pan * 8,
+      });
+      await flush();
+      for (let frame = 0; frame < 6; frame++) {
+        controller.seek(frame);
+        await flush();
+      }
+    }
+    off();
+    controller.dispose();
+    const released = client.releaseTile.mock.calls.map(([url]) => url);
+    expect(new Set(released).size).toBe(released.length);
+    expect(released.length).toBe(client.loadTile.mock.calls.length);
+  });
+
   it('defaults RainViewer, displays latest first and replays without tile churn', async () => {
     const { client, controller } = setup();
     await flush();
@@ -232,7 +434,7 @@ describe('radar controller', () => {
       client.loadTile.mock.calls.filter(([t]) => t.frame === 'opaque-0'),
     ).toHaveLength(1);
   });
-  it('bounds three frames and image bytes across looping, hide stops timers and releases', async () => {
+  it('bounds retained tiles and image bytes across looping, hide stops timers and releases', async () => {
     vi.useFakeTimers();
     const { client, controller } = setup({
       mode: 'loop',
@@ -242,7 +444,7 @@ describe('radar controller', () => {
     for (let i = 0; i < 20; i++) {
       await vi.advanceTimersByTimeAsync(100);
       await flush();
-      expect(controller.view().bufferedFrames).toBeLessThanOrEqual(3);
+      expect(controller.view().bufferedFrames).toBeLessThanOrEqual(6);
       expect(controller.view().decodedBytes).toBeLessThanOrEqual(
         24 * 1024 * 1024,
       );
@@ -260,14 +462,14 @@ describe('radar controller', () => {
     controller.dispose();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('fresh revision reloads URLs that transport has revoked', async () => {
+  it('fresh revision retains decoded tiles', async () => {
     const { client, controller } = setup();
     await flush();
     const count = client.loadTile.mock.calls.length;
     controller.receive({ ...manifest(), revision: 1 });
     await flush();
-    expect(client.loadTile.mock.calls.length).toBeGreaterThan(count);
-    expect(client.releaseTile).toHaveBeenCalled();
+    expect(client.loadTile).toHaveBeenCalledTimes(count);
+    expect(client.releaseTile).not.toHaveBeenCalled();
   });
   it('empty advertised history is unavailable and clears imagery', async () => {
     const { controller } = setup();

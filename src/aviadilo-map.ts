@@ -618,6 +618,7 @@ export class AviadiloMap extends LitElement {
   }
   private suspendWeather(): void {
     this.radarReady = false;
+    this.radar?.setReady(false);
     this.radar?.setVisible(false);
     this.wind?.setVisible(false);
     this.wind?.clear();
@@ -638,6 +639,7 @@ export class AviadiloMap extends LitElement {
         Promise.reject(new Error('Integration not connected')),
       releaseTile: (url) => this.client?.releaseTile(url),
     });
+    this.radar.setReady(false);
     this.radarLayer = new RadarLayer(this.radar);
     this.radarLayer.attach(this.map);
     this.radar.setVisible(false);
@@ -722,7 +724,20 @@ export class AviadiloMap extends LitElement {
     const key = JSON.stringify(selection);
     const demanded = visible && Object.values(layers).some(Boolean);
     if (key !== this.selectionKey) {
-      this.suspendWeather();
+      const previous = this.selectionKey
+        ? (JSON.parse(this.selectionKey) as Selection)
+        : null;
+      this.radar?.setReady(false);
+      if (
+        !previous ||
+        previous.entry_id !== selection.entry_id ||
+        previous.radar_provider !== selection.radar_provider ||
+        previous.layers.radar !== layers.radar
+      )
+        this.suspendWeather();
+      this.wind?.setVisible(false);
+      this.wind?.clear();
+      this.fire?.clear();
       this.currentStatuses = {};
       this.selectionKey = key;
       this.client?.setSelection(selection);
@@ -784,6 +799,7 @@ export class AviadiloMap extends LitElement {
     this.radar?.receive(event);
     if (event.kind === 'radar-manifest') {
       this.radarReady = true;
+      this.radar?.setReady(true);
       this.radar?.setVisible(this.activeVisible && this.flags().radar);
     }
     this.wind?.receive(event);
