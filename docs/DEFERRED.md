@@ -29,3 +29,4 @@ One line per item: `- <what> — from docs/spec/<file>.md (YYYY-MM-DD)`
 - Fire display follow-ups: 1 km clustering, ignore zones, learned persistent heat sources, footprint rectangles, keyboard focus for hotspots — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).
 - Keyless hourly FIRMS regional CSV mode, FIRMS US/Canada `/usfs/` API on the `firms2` host, MODIS source, conditional requests — from docs/spec/FEATURE_SPEC_fire_hotspots.md (2026-09-14).
 - Blurred lower-zoom tiles as placeholders while new map tiles load — from docs/spec/FEATURE_SPEC_fast_map_loading.md (2026-12-28).
+- Prefetching radar loop frames beyond the next one — from docs/spec/FEATURE_SPEC_fast_radar.md (2027-01-01).

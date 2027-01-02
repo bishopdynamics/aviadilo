@@ -6,6 +6,8 @@ This file is **project-owned**: template migrations never touch it. It holds eve
 
 ## Project-specific rules
 
+- Radar loading (2027-01-01): the user approved parallel radar downloads with bursts of 40 (RainViewer) and 30 (NOAA). Rolling caps of 50 and 30 starts per minute still apply. See docs/spec/FEATURE_SPEC_fast_radar.md.
+
 - Release acceptance (2026-12-28): the user confirmed 0.3.1-dev.1 on the kiosk and authorized normal 0.3.1, accepting fast map loading.
 
 - Map loading (2026-12-28): the user approved up to 6 parallel OSM tile downloads with a 200-tile burst allowance refilling at 1 per second, and showing expired saved tiles while they refresh. This replaces the earlier serial one-per-second OSM lane. See docs/spec/FEATURE_SPEC_fast_map_loading.md.
