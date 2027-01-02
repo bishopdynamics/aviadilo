@@ -158,9 +158,14 @@ export class AviadiloClient {
     if (this.revision >= MAX_ID)
       throw new Error('Aviadilo revision limit reached; recreate client');
     const entryChanged = this.selection.entry_id !== next.entry_id;
+    const clear =
+      entryChanged ||
+      this.selection.radar_provider !== next.radar_provider ||
+      this.selection.layers.radar !== next.layers.radar;
     this.selection = next;
     this.revision++;
-    this.clearTiles();
+    if (clear) this.clearTiles();
+    else this.abortTiles();
     this.manifest = undefined;
     clearTimeout(this.debounce);
     this.updateReady = false;
@@ -302,9 +307,6 @@ export class AviadiloClient {
         )
           return;
         this.manifest = event;
-        const frames = new Set(event.frames.map((frame) => frame.id));
-        for (const [key, entry] of this.images)
-          if (!frames.has(entry.frame)) this.releaseTile(key);
       }
       if (
         (event.kind === 'aircraft' && !this.selection.layers.aircraft) ||
@@ -410,7 +412,7 @@ export class AviadiloClient {
   }
 
   /** Returns a bounded object URL. Rendering code releases it when a tile leaves
-   * view; all URLs are revoked on source/viewport edits, hide, or disposal.
+   * the bounded store; source edits, hide and disposal revoke all URLs.
    */
   async loadTile(tile: RadarTile, signal?: AbortSignal): Promise<string> {
     if (signal?.aborted) throw aborted();
@@ -449,7 +451,10 @@ export class AviadiloClient {
       revision: String(this.revision),
       schema_version: '1',
     });
-    const key = `/api/aviadilo/radar?${query.toString()}`;
+    const path = `/api/aviadilo/radar?${query.toString()}`;
+    query.delete('subscription_id');
+    query.delete('revision');
+    const key = query.toString();
     const existing = this.images.get(key);
     if (existing) {
       this.images.delete(key);
@@ -467,7 +472,7 @@ export class AviadiloClient {
         controller.signal,
       ]);
       job = {
-        promise: this.fetchTile(key, tile, requestSignal),
+        promise: this.fetchTile(path, key, tile, requestSignal),
         controller,
         waiters: 0,
       };
@@ -497,6 +502,7 @@ export class AviadiloClient {
     }
   }
   private async fetchTile(
+    path: string,
     key: string,
     tile: RadarTile,
     signal: AbortSignal,
@@ -505,17 +511,18 @@ export class AviadiloClient {
     const timer = setTimeout(() => deadline.abort(), 150000);
     const requestSignal = AbortSignal.any([signal, deadline.signal]);
     try {
-      return await this.readTile(key, tile, requestSignal);
+      return await this.readTile(path, key, tile, requestSignal);
     } finally {
       clearTimeout(timer);
     }
   }
   private async readTile(
+    path: string,
     key: string,
     tile: RadarTile,
     signal: AbortSignal,
   ): Promise<string> {
-    const response = await bounded(this.ha.fetch(key, signal), signal, 150000);
+    const response = await bounded(this.ha.fetch(path, signal), signal, 150000);
     if (
       !response.ok ||
       response.headers.get('Content-Type')?.split(';')[0] !== 'image/png' ||
@@ -566,12 +573,11 @@ export class AviadiloClient {
     const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
     this.images.set(key, { url, bytes: size * size * 4, frame: tile.frame });
     while (
-      new Set([...this.images.values()].map((entry) => entry.frame)).size > 3 ||
       [...this.images.values()].reduce(
         (total, entry) => total + entry.bytes,
         0,
       ) >
-        32 * 1024 * 1024
+      32 * 1024 * 1024
     ) {
       this.releaseTile(this.images.keys().next().value!);
     }
@@ -585,10 +591,13 @@ export class AviadiloClient {
         break;
       }
   }
-  private clearTiles(): void {
+  private abortTiles(): void {
     this.tiles.abort();
     this.tiles = new AbortController();
     this.pending.clear();
+  }
+  private clearTiles(): void {
+    this.abortTiles();
     for (const entry of this.images.values()) URL.revokeObjectURL(entry.url);
     this.images.clear();
   }

@@ -191,13 +191,17 @@ test('viewport race aborts old tiles, ignores stale events, and preserves paused
   page,
 }) => {
   await runtime(page);
-  await page.evaluate(() => {
-    window.aviadiloTest.tiles(250);
-    window.aviadiloTest.move(0, 34.3, -117.6);
+  const requests = await page.evaluate(() => {
+    const count = window.aviadiloTest.stats().tiles.length;
+    window.aviadiloTest.tiles(1000);
+    window.aviadiloTest.move(0, 40, -100);
+    return count;
   });
-  await page.waitForTimeout(350);
+  await expect
+    .poll(() => page.evaluate(() => window.aviadiloTest.stats().tiles.length))
+    .toBeGreaterThan(requests);
   await page.evaluate(() => {
-    window.aviadiloTest.move(0, 34.4, -117.5);
+    window.aviadiloTest.move(0, 41, -95);
     window.aviadiloTest.stale();
   });
   await expect
@@ -2354,4 +2358,63 @@ test('graphical fire settings drive the layer from the card editor', async ({
   await expect(
     card.locator('.attribution').getByRole('link', { name: 'NASA FIRMS' }),
   ).toBeVisible();
+});
+
+test('keeps radar pixels during zoom with responses delayed and reuses native overzoom', async ({
+  page,
+}) => {
+  await runtime(page);
+  await page.evaluate(() => {
+    window.aviadiloTest.stopFeed();
+    window.aviadiloTest.move(0, 33.13755119234615, -116.71875, 6);
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.aviadiloTest.inspect(0).radar?.state),
+    )
+    .toBe('current');
+  const pixels = () =>
+    page
+      .locator('aviadilo-map')
+      .first()
+      .locator('.aviadilo-radar-canvas')
+      .evaluate((element) => {
+        const canvas = element as HTMLCanvasElement;
+        return (
+          getComputedStyle(canvas).visibility !== 'hidden' &&
+          canvas
+            .getContext('2d')!
+            .getImageData(0, 0, canvas.width, canvas.height)
+            .data.some((value, index) => index % 4 === 3 && value > 0)
+        );
+      });
+  expect(await pixels()).toBe(true);
+  await page.evaluate(() => {
+    window.aviadiloTest.tiles(2000);
+    window.aviadiloTest.move(0, 33.13755119234615, -116.71875, 7);
+  });
+  expect(await pixels()).toBe(true);
+  await page.waitForTimeout(500);
+  expect(await pixels()).toBe(true);
+  await expect
+    .poll(
+      () => page.evaluate(() => window.aviadiloTest.inspect(0).radar?.state),
+      { timeout: 15000 },
+    )
+    .toBe('current');
+  const count = await page.evaluate(
+    () => window.aviadiloTest.stats().tiles.length,
+  );
+  for (const zoom of [8, 9, 10, 11, 12, 7]) {
+    await page.evaluate(
+      (zoom) =>
+        window.aviadiloTest.move(0, 33.13755119234615, -116.71875, zoom),
+      zoom,
+    );
+    expect(await pixels()).toBe(true);
+  }
+  await page.waitForTimeout(600);
+  expect(
+    await page.evaluate(() => window.aviadiloTest.stats().tiles.length),
+  ).toBe(count);
 });

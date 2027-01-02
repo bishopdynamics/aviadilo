@@ -36,9 +36,9 @@ export interface RadarView {
 interface BufferFrame {
   id: string;
   time: string;
-  images: RadarImage[];
 }
-const MAX_TILES = 32; // 3 * 32 * 256² * 4 = 24 MiB; renderer reserves 8 MiB.
+const MAX_TILES = 32; // Per view; the shared store holds 96 tiles including reservations.
+const tileKey = (t: RadarTile) => JSON.stringify(t);
 const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(high, value));
 export const longitude = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
@@ -160,7 +160,10 @@ export class RadarController {
   private playing = false;
   private followLatest = true;
   private disposed = false;
-  private buffer = new Map<string, BufferFrame>();
+  private buffer = new Map<string, RadarImage>();
+  private ready = true;
+  private inFlight = 0;
+  private slots = new Set<() => void>();
   private displayed: BufferFrame | null = null;
   private work = new AbortController();
   private timer?: ReturnType<typeof setTimeout>;
@@ -225,7 +228,6 @@ export class RadarController {
     const changedIdentity =
       previous &&
       (previous.subscription_id !== event.subscription_id ||
-        previous.revision !== event.revision ||
         previous.product !== event.product ||
         previous.native_max_zoom !== event.native_max_zoom);
     if (changedIdentity) this.reset();
@@ -252,8 +254,18 @@ export class RadarController {
       JSON.stringify(viewport) === JSON.stringify(this.viewport)
     )
       return;
+    if (this.displayed && !this.complete(this.displayed.id)) {
+      const index = this.frames.findIndex((f) => f.id === this.displayed!.id);
+      if (index >= 0) this.index = index;
+    }
     this.viewport = { ...viewport };
-    this.reset();
+    this.cancelWork();
+    void this.show();
+  }
+  setReady(ready: boolean): void {
+    if (this.ready === ready) return;
+    this.ready = ready;
+    if (!ready) this.cancelWork();
     void this.show();
   }
   setVisible(visible: boolean): void {
@@ -299,8 +311,8 @@ export class RadarController {
   }
   private prune(): void {
     const allowed = new Set(this.frames.map((f) => f.id));
-    for (const [id, frame] of this.buffer)
-      if (!allowed.has(id)) this.release(frame);
+    for (const [key, image] of this.buffer)
+      if (!allowed.has(image.tile.frame)) this.release(key);
     if (this.displayed && !allowed.has(this.displayed.id))
       this.displayed = null;
   }
@@ -313,48 +325,126 @@ export class RadarController {
   }
   private reset(): void {
     this.cancelWork();
-    for (const frame of [...this.buffer.values()]) this.release(frame);
+    for (const key of [...this.buffer.keys()]) this.release(key);
     this.displayed = null;
   }
-  private release(frame: BufferFrame): void {
-    for (const image of frame.images) this.client.releaseTile(image.url);
-    this.buffer.delete(frame.id);
+  private release(key: string): void {
+    const image = this.buffer.get(key);
+    if (!image) return;
+    this.buffer.delete(key);
+    this.client.releaseTile(image.url);
   }
-  private async load(index: number, signal: AbortSignal): Promise<BufferFrame> {
-    const frame = this.frames[index];
-    const cached = this.buffer.get(frame.id);
-    if (cached) return cached;
-    // Reserve room before fetching: client eviction must never invalidate the
-    // displayed frame. A candidate plus two retained frames is the hard limit.
-    while (this.buffer.size >= 3) {
-      const victim = [...this.buffer.values()].find(
-        (f) => f !== this.displayed,
-      )!;
+  private needed(frame: string): RadarTile[] {
+    if (!this.viewport || !this.manifest) return [];
+    return viewportTiles(this.viewport, this.manifest).map((t) => ({
+      ...t,
+      frame,
+    }));
+  }
+  private complete(frame: string): boolean {
+    return this.needed(frame).every((t) => this.buffer.has(tileKey(t)));
+  }
+  private images(): RadarImage[] {
+    if (!this.displayed || !this.viewport) return [];
+    const needed = new Set(this.needed(this.displayed.id).map(tileKey));
+    const complete = this.complete(this.displayed.id);
+    const exact: RadarImage[] = [],
+      placeholders: RadarImage[] = [];
+    for (const [key, image] of this.buffer) {
+      if (image.tile.frame !== this.displayed.id) continue;
+      if (needed.has(key)) exact.push(image);
+      else if (!complete) {
+        const t = image.tile;
+        if (
+          intersects(this.viewport, {
+            west: longitude(t.x, t.z),
+            east: longitude(t.x + 1, t.z),
+            north: latitude(t.y, t.z),
+            south: latitude(t.y + 1, t.z),
+            zoom: t.z,
+          })
+        )
+          placeholders.push(image);
+      }
+    }
+    // Bound placeholder protection too: 32 placeholders + 32 exact displayed
+    // tiles leave room for a complete 32-tile candidate in the 96-tile store.
+    return [
+      ...placeholders.sort((a, b) => a.tile.z - b.tile.z).slice(0, MAX_TILES),
+      ...exact,
+    ];
+  }
+  private reserve(frame: string): boolean {
+    const protectedKeys = new Set([
+      ...this.images().map((i) => tileKey(i.tile)),
+      ...this.needed(frame).map(tileKey),
+      ...this.needed(this.frames[this.index]?.id ?? '').map(tileKey),
+    ]);
+    while (this.buffer.size + this.inFlight >= 96) {
+      const victim = [...this.buffer.keys()].find((k) => !protectedKeys.has(k));
+      if (!victim) return false;
       this.release(victim);
     }
-    const images: RadarImage[] = [];
-    try {
-      for (const coordinate of viewportTiles(this.viewport!, this.manifest!)) {
-        if (signal.aborted) throw new DOMException('Canceled', 'AbortError');
-        const tile = { ...coordinate, frame: frame.id };
-        const url = await this.client.loadTile(tile, signal);
+    return true;
+  }
+  private async load(index: number, signal: AbortSignal): Promise<BufferFrame> {
+    // A canceled decode may still own a client URL. Drain the old generation
+    // before acquiring URLs again, so its release cannot revoke a replacement.
+    while (this.inFlight > 0 && !signal.aborted)
+      await new Promise<void>((resolve) => this.slots.add(resolve));
+    if (signal.aborted) throw new Error('Canceled');
+    const frame = this.frames[index];
+    const missing = this.needed(frame.id).filter(
+      (t) => !this.buffer.has(tileKey(t)),
+    );
+    const v = this.viewport!;
+    const center = (v.west + (v.east < v.west ? v.east + 360 : v.east)) / 2;
+    const distance = (t: RadarTile) => {
+      const dx = Math.abs(longitude(t.x + 0.5, t.z) - center) % 360;
+      return (
+        Math.min(dx, 360 - dx) ** 2 +
+        (latitude(t.y + 0.5, t.z) - (v.north + v.south) / 2) ** 2
+      );
+    };
+    missing.sort((a, b) => distance(a) - distance(b));
+    let failed = false;
+    const run = async () => {
+      while (missing.length && !signal.aborted) {
+        // Canceled requests retain their reservations until they settle.
+        while (this.inFlight >= 4 && !signal.aborted)
+          await new Promise<void>((resolve) => this.slots.add(resolve));
+        if (signal.aborted || !missing.length) return;
+        if (!this.reserve(frame.id)) {
+          failed = true;
+          return;
+        }
+        const tile = missing.shift()!;
+        this.inFlight++;
+        let url: string | undefined;
         try {
+          url = await this.client.loadTile(tile, signal);
+          if (signal.aborted) throw new Error('Canceled');
           const image = await (this.options.decode ?? decode)(url, signal);
-          if (signal.aborted) throw new DOMException('Canceled', 'AbortError');
-          images.push({ tile, url, image });
-        } catch (error) {
-          this.client.releaseTile(url);
-          throw error;
+          if (signal.aborted) throw new Error('Canceled');
+          this.buffer.set(tileKey(tile), { tile, url, image });
+          url = undefined;
+          if (!this.displayed) this.displayed = frame;
+          this.emit();
+        } catch {
+          if (url) this.client.releaseTile(url);
+          failed = true;
+        } finally {
+          this.inFlight--;
+          for (const wake of this.slots) wake();
+          this.slots.clear();
         }
       }
-      if (signal.aborted) throw new DOMException('Canceled', 'AbortError');
-      const result = { id: frame.id, time: frame.time, images };
-      this.buffer.set(frame.id, result);
-      return result;
-    } catch (error) {
-      for (const image of images) this.client.releaseTile(image.url);
-      throw error;
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, missing.length) }, run));
+    if (signal.aborted) throw new Error('Canceled');
+    if (failed || !this.complete(frame.id))
+      throw new Error('Radar image unavailable');
+    return frame;
   }
   private async show(): Promise<void> {
     if (
@@ -383,14 +473,27 @@ export class RadarController {
       return;
     }
     const wanted = this.frames[this.index];
-    if (this.displayed?.id === wanted.id) {
-      this.schedule();
+    if (this.complete(wanted.id)) {
+      this.displayed = wanted;
+      this.state = 'current';
+      this.message = null;
+      this.emit();
+      if (!this.ready || !this.playing) {
+        this.schedule();
+        return;
+      }
+    }
+    if (!this.ready) {
+      this.state = 'loading';
+      this.message = 'Loading radar frame';
       this.emit();
       return;
     }
     this.loading = true;
-    this.state = this.displayed ? 'stale' : 'loading';
-    this.message = 'Loading radar frame';
+    if (!this.complete(wanted.id)) {
+      this.state = 'loading';
+      this.message = 'Loading radar frame';
+    }
     this.emit();
     const signal = this.work.signal;
     try {
@@ -414,9 +517,10 @@ export class RadarController {
     } catch {
       if (signal.aborted) return;
       this.state = this.displayed ? 'stale' : 'unavailable';
-      this.message = this.displayed
-        ? 'Radar image unavailable. Showing the previous frame.'
-        : 'Radar image unavailable.';
+      this.message =
+        this.displayed && this.displayed.id !== wanted.id
+          ? 'Radar image unavailable. Showing the previous frame.'
+          : 'Radar image unavailable.';
       this.playing = false;
       this.loading = false;
       clearTimeout(this.timer);
@@ -429,6 +533,7 @@ export class RadarController {
     if (
       this.disposed ||
       !this.visible ||
+      !this.ready ||
       !this.playing ||
       this.loading ||
       this.frames.length < 2
@@ -449,16 +554,15 @@ export class RadarController {
       index: this.index,
       playing: this.playing,
       visible: this.visible,
-      images: this.displayed?.images ?? [],
+      images: this.images(),
       displayedTime: this.displayed?.time ?? null,
       status: this.status,
       state: failed && this.state === 'current' ? 'stale' : this.state,
       message: this.message ?? this.status?.message ?? null,
-      bufferedFrames: this.buffer.size,
-      decodedBytes: [...this.buffer.values()].reduce(
-        (n, f) => n + f.images.length * 256 * 256 * 4,
-        0,
-      ),
+      bufferedFrames: new Set(
+        [...this.buffer.values()].map((i) => i.tile.frame),
+      ).size,
+      decodedBytes: this.buffer.size * 256 * 256 * 4,
     };
   }
   private emit(): void {

@@ -25,13 +25,11 @@ export class RadarLayer {
     this.canvas.style.pointerEvents = 'none';
     this.unsubscribe = this.controller.subscribe((view) => this.draw(view));
     map.on('moveend resize', this.viewport);
-    map.on('zoomstart', this.hide);
+    map.on('zoom', this.zoom);
     this.controller.setVisible(true);
     this.viewport();
   }
-  private hide = () => {
-    if (this.canvas) this.canvas.style.visibility = 'hidden';
-  };
+  private zoom = () => this.draw(this.controller.view());
   private viewport = () => {
     if (!this.map) return;
     const bounds = this.map.getBounds();
@@ -78,7 +76,6 @@ export class RadarLayer {
     DomUtil.setPosition(canvas, origin);
     const context = canvas.getContext('2d');
     if (!context || !view.visible) return;
-    context.scale(scale, scale);
     for (const { tile, image } of view.images) {
       const west = longitude(tile.x, tile.z),
         east = longitude(tile.x + 1, tile.z);
@@ -90,13 +87,12 @@ export class RadarLayer {
       for (let wrap = first; wrap <= last; wrap++) {
         const top = map.latLngToContainerPoint([north, west + wrap * 360]);
         const bottom = map.latLngToContainerPoint([south, east + wrap * 360]);
-        context.drawImage(
-          image,
-          top.x,
-          top.y,
-          bottom.x - top.x,
-          bottom.y - top.y,
-        );
+        const x = Math.round(top.x * scale),
+          y = Math.round(top.y * scale);
+        const width = Math.round(bottom.x * scale) - x;
+        const height = Math.round(bottom.y * scale) - y;
+        context.clearRect(x, y, width, height);
+        context.drawImage(image, x, y, width, height);
       }
     }
   }
@@ -110,7 +106,7 @@ export class RadarLayer {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.map?.off('moveend resize', this.viewport);
-    this.map?.off('zoomstart', this.hide);
+    this.map?.off('zoom', this.zoom);
     this.canvas?.remove();
     this.canvas = undefined;
     this.map = undefined;

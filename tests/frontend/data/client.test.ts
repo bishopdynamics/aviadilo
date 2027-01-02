@@ -341,7 +341,7 @@ it('aborts a stale image and ignores late response after viewport changes', asyn
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-it('bounds decoded frame storage to three frames and releases oldest URLs', async () => {
+it('retains more than three frames within the byte bound', async () => {
   const ha = new FakeHa();
   const selected = selection();
   selected.layers.radar = true;
@@ -371,7 +371,7 @@ it('bounds decoded frame storage to three frames and releases oldest URLs', asyn
         y: 0,
       }),
     );
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith(urls[0]);
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   api.dispose();
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(4);
 });
@@ -581,4 +581,80 @@ it('forwards fire hotspots only while the fire layer is part of the selection', 
     kind: 'fire-hotspots',
     provider: 'nasa_firms',
   });
+});
+
+it.each([
+  'entry',
+  'provider',
+  'radar',
+  'disconnect',
+  'hide',
+  'inactive',
+  'dispose',
+])('retains viewport/non-radar edits then clears on %s', async (event) => {
+  const ha = new FakeHa();
+  let selected = selection();
+  selected.layers.radar = true;
+  const api = client(ha, selected);
+  await flush();
+  ha.ready();
+  await flush();
+  ha.event(fixture('radar'));
+  ha.fetch.mockImplementation(
+    async () =>
+      new Response(png(), { headers: { 'Content-Type': 'image/png' } }),
+  );
+  const tile = { product: 'radar', frame: 'opaque/frame-01', z: 0, x: 0, y: 0 };
+  const url = await api.loadTile(tile);
+  for (const patch of [
+    { viewport: { ...selected.viewport, zoom: 9 } },
+    { layers: { ...selected.layers, wind: !selected.layers.wind } },
+  ]) {
+    selected = { ...selected, ...patch };
+    api.setSelection(selected);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    ha.event(fixture('radar'), 0, api.currentRevision);
+    expect(await api.loadTile(tile)).toBe(url);
+    expect(ha.fetch).toHaveBeenCalledTimes(1);
+  }
+  if (event === 'entry') api.setSelection({ ...selected, entry_id: 'other' });
+  if (event === 'provider')
+    api.setSelection({ ...selected, radar_provider: 'noaa_mrms' });
+  if (event === 'radar')
+    api.setSelection({
+      ...selected,
+      layers: { ...selected.layers, radar: false },
+    });
+  if (event === 'disconnect') ha.change(false);
+  if (event === 'hide') api.setVisible(false);
+  if (event === 'inactive') api.setActive(false);
+  if (event === 'dispose') api.dispose();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+});
+
+it('evicts by the 32 MiB byte bound rather than frame count', async () => {
+  const ha = new FakeHa();
+  const selected = selection();
+  selected.layers.radar = true;
+  const api = client(ha, selected);
+  await flush();
+  ha.ready();
+  await flush();
+  ha.event(fixture('radar'));
+  ha.fetch.mockImplementation(
+    async () =>
+      new Response(png(), { headers: { 'Content-Type': 'image/png' } }),
+  );
+  for (let i = 0; i < 129; i++)
+    await api.loadTile({
+      product: 'radar',
+      frame: 'opaque/frame-01',
+      z: 7,
+      x: i % 128,
+      y: Math.floor(i / 128),
+    });
+  expect(URL.createObjectURL).toHaveBeenCalledTimes(129);
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  api.dispose();
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(129);
 });
