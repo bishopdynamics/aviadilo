@@ -2,9 +2,10 @@
 
 ## Current
 
-- **2027-01-01 — Fast radar prerelease [v0.3.2-dev.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2-dev.1) from `cd86929`, awaiting the user's kiosk feedback.** Spec, measurements and decisions: [FEATURE_SPEC_fast_radar.md](../spec/FEATURE_SPEC_fast_radar.md). On confirmation, promote to normal 0.3.2 with version metadata only.
+- **2027-01-01 — Normal [v0.3.2](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2) published as Latest from `e746850`** after the user confirmed 0.3.2-dev.1 and said to promote it. All 31 files match dev.1 after version substitution. Public ZIP 1,382,600 bytes, SHA256 `ff206981b7c2f5c570f6d852b9c5d0b520431982779c3b6e668854403a543eb6`, identical to the tested candidate. Gates: 502 frontend, 759 backend, 47 Chromium, lint, types; runs 53235027464, 53235023844 and 53235024001 passed. Next work comes from the user's TODO ideas; none has a spec.
+- **2027-01-01 — Fast radar prerelease [v0.3.2-dev.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2-dev.1) from `cd86929`; since confirmed by the user.** Spec, measurements and decisions: [FEATURE_SPEC_fast_radar.md](../spec/FEATURE_SPEC_fast_radar.md).
 - Local gates on the released tree: 502 frontend, 759 backend, 47 Chromium, lint, types and package validation. CI runs 53230854973, 53230852658 and 53230852565 passed. Public ZIP 1,382,624 bytes, SHA256 `31a97bffcecabcb0cc33bb747e6789b77c77b9bfb4da779e3697a3bf12b6fc43`, identical to the tested candidate; 0.3.1 remains Latest.
-- **Not run:** HACS install/upgrade cases, the non-admin role check and a live-provider check of this build. The published ZIP has not been tried on the kiosk.
+- **Not run:** HACS install/upgrade cases, the non-admin role check and a live-provider check of this build.
 - Known limit: rapid zooming out across new wide views can use up the 50-per-minute RainViewer cap; the outermost tiles then wait up to a minute. Radar stays visible. Mitigation is in `docs/DEFERRED.md`.
 - Radar timing script: ignored `tmp/fast-radar-accept.mjs <port> <state.json> [screenshot]` (`RACE=1`, `PAUSE=ms`). It needs an isolated HA with fixtures and a 620 ms delay added to the fixture's RainViewer tiles.
 - User edits in `docs/TODO.md` remain unstaged and untouched. Only the main worktree exists.

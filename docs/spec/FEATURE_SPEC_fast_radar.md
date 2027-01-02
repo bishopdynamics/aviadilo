@@ -1,6 +1,6 @@
 # SPEC: Fast radar loading
 
-- **Status:** implemented, awaiting kiosk confirmation of 0.3.2-dev.1 — the user approved all three parts and the burst limits on 2027-01-01.
+- **Status:** complete — user confirmed 0.3.2-dev.1 and authorized normal [0.3.2](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2) on 2027-01-01. Originally approved: the user approved all three parts and the burst limits on 2027-01-01.
 - **Parent:** [ROOT_SPEC.md](ROOT_SPEC.md). Supersedes its serial, evenly spaced radar tile requests. Follows the approach of [FEATURE_SPEC_fast_map_loading.md](FEATURE_SPEC_fast_map_loading.md).
 - **Baseline:** normal 0.3.1.
 
@@ -70,3 +70,4 @@ None.
   - Zooming 5 steps in and 4 out from the native level: 0.3.1 blanked about 0.3 s and made 1–6 requests per step with everything saved; the new build made none and never blanked.
   - Eight rapid zooms mid-load: never blank, complete 7.5 s after the first click with allowance available. After a cold load had used most of the minute's 50 requests, the last edge tiles took 58 s.
 - 2027-01-01 — review found a permanent stall: in Chromium `image.decode()` never settles if `src` is cleared right after the call. Decoding and loading now settle on abort regardless, with tests; the affected browser test passed 30 of 30 repeats (previously 25 of 30).
+- 2027-01-01 — user confirmed the prerelease and authorized promotion. Normal 0.3.2 changes version metadata only.

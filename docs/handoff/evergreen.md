@@ -6,6 +6,8 @@ Durable handoff info — the kind of stuff that should be read at the start of e
 
 - **HACS "missing the hacs.json file" (2026-12-28):** seen once by the user on v0.3.1-dev.1 although the file was present; a retry installed it. Likely cause: `raw.githubusercontent.com` returned intermittent 503s (2 of 30 probes), and HACS 2.0.5 treats any failed fetch as no manifest, without retrying. Check the raw URL before suspecting the release.
 
+- **Current normal release: [0.3.2](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2) (2027-01-01), GitHub Latest/HACS default.** Adds fast radar loading, user-confirmed as 0.3.2-dev.1. Entries below calling an earlier version current are superseded.
+
 - **Radar loading (since 0.3.2-dev.1):** the card keeps up to 96 decoded radar tiles across views and frames, so older entries about three-frame buffers and discarding on view change are superseded. Downloads run 6 (RainViewer) or 4 (NOAA) at once from bursts of 40/30, still capped at 50/30 starts per rolling minute; each card requests at most 4. No tile request may be sent between a view change and the new revision's manifest. Chromium's `image.decode()` can stay pending forever after `src` is cleared: never wait on it without racing the abort signal.
 
 - **OSM tile policy (since 0.3.1-dev.1):** up to 6 parallel downloads from a 200-token allowance refilling at one per `osm_min_interval_s`; expired saved tiles are shown while refreshing when OSM's `stale-while-revalidate` allows it. OSM tiles stay fresh only about a day, so this matters daily. Older entries below describing a serial one-per-second OSM lane are superseded. Other providers remain serial.

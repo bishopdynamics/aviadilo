@@ -497,3 +497,7 @@ Published [v0.3.1-dev.1](https://github.com/bishopdynamics/aviadilo/releases/tag
 ## Normal 0.3.1 promotion — 2026-12-28
 
 Published [v0.3.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.1) from 60659ff at 2026-12-28T23:33:17Z after the user confirmed dev.1 on the kiosk. Version text is the only packaged difference from dev.1. Local checks passed 481 frontend, 737 backend and 46 Chromium tests with lint and types; all three remote workflows passed. The public ZIP is byte-identical to the candidate and is GitHub Latest.
+
+## Normal 0.3.2 release (2027-01-01)
+
+Fast radar loading promoted from the user-confirmed 0.3.2-dev.1 with version metadata only. Measurements are in the [specification](spec/FEATURE_SPEC_fast_radar.md); release evidence is in the [handoff](handoff/index.md).

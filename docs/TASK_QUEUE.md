@@ -4,15 +4,17 @@ Agent-worked, ordered queue. Processing rules live in `AGENTS.md` and project-sp
 
 ## Queue
 
-- [in-progress] Fast radar loading — [spec](spec/FEATURE_SPEC_fast_radar.md). Implemented and published as prerelease 0.3.2-dev.1 on 2027-01-01; awaiting the user's kiosk confirmation.
+No task is in progress.
 
-No other approved implementation tasks remain after the confirmed 0.3.1 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
+No other approved implementation tasks remain after the confirmed 0.3.2 release. New editor-size/speed and collapsible-person-row ideas in docs/TODO.md await their own review/spec. The first external user's traffic-layer and saved-driving-time request is in research/discussion: see [initial provider findings and open decisions](research/traffic-and-travel-times.md). No provider or implementation spec has been selected.
 
 ## Awaiting incident evidence
 
 - Intermittent Aircraft unavailable warning: icons are user-confirmed working; no household cause was established. The supplied capture showed a healthy adsb.fi state and no active viewers. Revisit if active-warning diagnostics become available; no runtime fix or warning suppression is claimed. See [investigation](research/intermittent-aircraft-status.md). The separate people-location mismatch is fixed and user-confirmed.
 
 ## Completed
+
+- 2027-01-01 — Fast radar loading ([spec](spec/FEATURE_SPEC_fast_radar.md)) confirmed by the user. Normal [0.3.2](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.2) published as Latest/HACS default.
 
 - 2026-12-28 — Fast map loading ([spec](spec/FEATURE_SPEC_fast_map_loading.md)) confirmed by the user on the kiosk. Normal [0.3.1](https://github.com/bishopdynamics/aviadilo/releases/tag/v0.3.1) published as Latest/HACS default.
 
